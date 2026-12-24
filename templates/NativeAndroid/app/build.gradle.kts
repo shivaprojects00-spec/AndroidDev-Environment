@@ -13,8 +13,8 @@ android {
         applicationId = "com.shiva.nativeapp"
         minSdk = 23
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
     }
 
     kotlinOptions {
@@ -38,4 +38,27 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
     debugImplementation("androidx.compose.ui:ui-tooling")
+}
+
+// After every successful debug APK build, place the installable APK in Android Downloads.
+val copyDebugApkToDownloads by tasks.registering {
+    val apk = layout.buildDirectory.file("outputs/apk/debug/app-debug.apk")
+    inputs.file(apk)
+    doLast {
+        val source = apk.get().asFile
+        if (!source.exists()) {
+            throw GradleException("Debug APK was not created: ${source.absolutePath}")
+        }
+        val downloads = File("/storage/emulated/0/Download")
+        if (!downloads.exists() && !downloads.mkdirs()) {
+            throw GradleException("Cannot access Android Downloads. Run termux-setup-storage and allow storage access.")
+        }
+        val destination = File(downloads, "SHIVA-REBUILD.apk")
+        source.copyTo(destination, overwrite = true)
+        println("APK copied automatically to: ${destination.absolutePath}")
+    }
+}
+
+tasks.matching { it.name == "assembleDebug" }.configureEach {
+    finalizedBy(copyDebugApkToDownloads)
 }
