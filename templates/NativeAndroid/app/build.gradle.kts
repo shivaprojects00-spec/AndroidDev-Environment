@@ -13,22 +13,16 @@ android {
         applicationId = "com.shiva.nativeapp"
         minSdk = 23
         targetSdk = 34
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = 4
+        versionName = "2.0"
     }
 
-    kotlinOptions {
-        jvmTarget = "21"
-    }
-
+    kotlinOptions { jvmTarget = "21" }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
     }
-
-    buildFeatures {
-        compose = true
-    }
+    buildFeatures { compose = true }
 }
 
 dependencies {
@@ -40,45 +34,32 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
 
-// After every successful debug APK build, place the installable APK in Android Downloads.
-// One-time: save the original photo from this chat as SHIVA-ICON.webp in Android Downloads.
+// Copy the user's original launcher photo into Android resources before building.
 val prepareOriginalLauncherIcon by tasks.registering {
     val photo = File("/storage/emulated/0/Download/SHIVA-ICON.webp")
     val icon = file("src/main/res/mipmap-nodpi/ic_launcher.webp")
     inputs.file(photo)
     outputs.file(icon)
     doLast {
-        if (!photo.exists()) {
-            throw GradleException("Save the original photo as SHIVA-ICON.webp in /storage/emulated/0/Download, then build again.")
-        }
+        if (!photo.exists()) throw GradleException("Save SHIVA-ICON.webp in Android Downloads first.")
         icon.parentFile.mkdirs()
         photo.copyTo(icon, overwrite = true)
         println("Original photo installed as launcher icon.")
     }
 }
+tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(prepareOriginalLauncherIcon) }
 
-tasks.matching { it.name == "preBuild" }.configureEach {
-    dependsOn(prepareOriginalLauncherIcon)
-}
-
+// Copy a successful debug APK to Android Downloads.
 val copyDebugApkToDownloads by tasks.registering {
     val apk = layout.buildDirectory.file("outputs/apk/debug/app-debug.apk")
     inputs.file(apk)
     doLast {
         val source = apk.get().asFile
-        if (!source.exists()) {
-            throw GradleException("Debug APK was not created: ${source.absolutePath}")
-        }
+        if (!source.exists()) throw GradleException("Debug APK was not created.")
         val downloads = File("/storage/emulated/0/Download")
-        if (!downloads.exists() && !downloads.mkdirs()) {
-            throw GradleException("Cannot access Android Downloads. Run termux-setup-storage and allow storage access.")
-        }
-        val destination = File(downloads, "SHIVA-REBUILD.apk")
-        source.copyTo(destination, overwrite = true)
-        println("APK copied automatically to: ${destination.absolutePath}")
+        if (!downloads.exists() && !downloads.mkdirs()) throw GradleException("Cannot access Android Downloads.")
+        source.copyTo(File(downloads, "SHIVA-REBUILD.apk"), overwrite = true)
+        println("APK copied to /storage/emulated/0/Download/SHIVA-REBUILD.apk")
     }
 }
-
-tasks.matching { it.name == "assembleDebug" }.configureEach {
-    finalizedBy(copyDebugApkToDownloads)
-}
+tasks.matching { it.name == "assembleDebug" }.configureEach { finalizedBy(copyDebugApkToDownloads) }
