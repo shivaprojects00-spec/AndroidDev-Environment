@@ -41,6 +41,26 @@ dependencies {
 }
 
 // After every successful debug APK build, place the installable APK in Android Downloads.
+// One-time: save the original photo from this chat as SHIVA-ICON.webp in Android Downloads.
+val prepareOriginalLauncherIcon by tasks.registering {
+    val photo = File("/storage/emulated/0/Download/SHIVA-ICON.webp")
+    val icon = file("src/main/res/mipmap-nodpi/ic_launcher.webp")
+    inputs.file(photo)
+    outputs.file(icon)
+    doLast {
+        if (!photo.exists()) {
+            throw GradleException("Save the original photo as SHIVA-ICON.webp in /storage/emulated/0/Download, then build again.")
+        }
+        icon.parentFile.mkdirs()
+        photo.copyTo(icon, overwrite = true)
+        println("Original photo installed as launcher icon.")
+    }
+}
+
+tasks.matching { it.name == "preBuild" }.configureEach {
+    dependsOn(prepareOriginalLauncherIcon)
+}
+
 val copyDebugApkToDownloads by tasks.registering {
     val apk = layout.buildDirectory.file("outputs/apk/debug/app-debug.apk")
     inputs.file(apk)
