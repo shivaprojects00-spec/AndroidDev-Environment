@@ -7,280 +7,345 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private val Ink = Color(0xFF0B1020)
-private val Panel = Color(0xFF151D32)
-private val Accent = Color(0xFF75E0C1)
-private val Muted = Color(0xFF9AA8BD)
+private val Desktop = Color(0xFF0B1220)
+private val Window = Color(0xFF121D30)
+private val Tile = Color(0xFF1A2940)
+private val Blue = Color(0xFF60A5FA)
+private val Cyan = Color(0xFF67E8F9)
+private val White = Color(0xFFF4F7FC)
+private val Grey = Color(0xFF9AAAC0)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            val colors = darkColorScheme(
-                primary = Accent,
-                onPrimary = Ink,
-                background = Ink,
-                onBackground = Color(0xFFF4F7FB),
-                surface = Panel,
-                onSurface = Color(0xFFF4F7FB),
-                secondary = Color(0xFF9CB8FF)
-            )
-            MaterialTheme(colorScheme = colors) {
-                ShivaRebuildApp()
+            MaterialTheme(
+                colorScheme = darkColorScheme(
+                    primary = Blue,
+                    onPrimary = Desktop,
+                    background = Desktop,
+                    onBackground = White,
+                    surface = Window,
+                    onSurface = White,
+                    secondary = Cyan
+                )
+            ) {
+                ShivaWorkspace()
             }
         }
     }
 }
 
-private data class Project(
+private data class WorkProject(
     val name: String,
-    val category: String,
+    val kind: String,
     val description: String,
-    val status: String
+    val status: String,
+    val symbol: String
 )
 
-private val projects = listOf(
-    Project(
-        "Dial for Help",
-        "SERVICE PLATFORM",
-        "A platform concept that brings everyday home services together in one place.",
-        "IN PROGRESS"
+private val workProjects = listOf(
+    WorkProject(
+        "Dial for Help", "WEB PLATFORM",
+        "A service platform concept connecting people with everyday home assistance.",
+        "IN PROGRESS", "DH"
     ),
-    Project(
-        "Native Android",
-        "ANDROID DEVELOPMENT",
-        "A native Android app built with Kotlin and Jetpack Compose.",
-        "BUILDING"
+    WorkProject(
+        "Native Android", "KOTLIN • ANDROID",
+        "A native Android workspace built with Kotlin and Jetpack Compose.",
+        "BUILDING", "AN"
     ),
-    Project(
-        "FastAPI Backend",
-        "BACKEND DEVELOPMENT",
-        "A Python API project exploring routes, request validation and server-side logic.",
-        "LEARNING"
+    WorkProject(
+        "FastAPI Backend", "PYTHON • API",
+        "Learning backend routes, request validation and server-side application logic.",
+        "LEARNING", "PY"
     )
 )
 
 @Composable
-private fun ShivaRebuildApp() {
-    var selectedTab by remember { mutableStateOf("Home") }
-    var selectedProject by remember { mutableStateOf<Project?>(null) }
-    var showAbout by remember { mutableStateOf(false) }
+private fun ShivaWorkspace() {
+    var tab by remember { mutableStateOf("Home") }
+    var opened by remember { mutableStateOf<WorkProject?>(null) }
+    var showQuickPanel by remember { mutableStateOf(false) }
 
     Scaffold(
-        containerColor = Ink,
-        bottomBar = {
-            NavigationBar(
-                containerColor = Panel,
-                contentColor = Color.White
-            ) {
-                listOf("Home", "Projects", "About").forEach { tab ->
-                    NavigationBarItem(
-                        selected = selectedTab == tab,
-                        onClick = { selectedTab = tab },
-                        icon = {
-                            Text(
-                                when (tab) {
-                                    "Home" -> "⌂"
-                                    "Projects" -> "▦"
-                                    else -> "◎"
-                                },
-                                fontSize = 20.sp
-                            )
-                        },
-                        label = { Text(tab) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = Accent,
-                            selectedTextColor = Accent,
-                            indicatorColor = Color(0xFF26364A),
-                            unselectedIconColor = Muted,
-                            unselectedTextColor = Muted
-                        )
-                    )
-                }
-            }
-        }
-    ) { innerPadding ->
+        containerColor = Desktop,
+        bottomBar = { Taskbar(tab) { tab = it } }
+    ) { insets ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
+                .padding(insets)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 18.dp)
+                .padding(horizontal = 16.dp, vertical = 14.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column {
-                    Text("SHIVA REBUILD", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-                    Text("Personal workspace", color = Muted, fontSize = 12.sp)
-                }
-                Surface(color = Color(0xFF203B3A), shape = RoundedCornerShape(50)) {
-                    Text("●  ACTIVE", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
-                }
-            }
+            WindowTopBar()
+            Spacer(Modifier.height(20.dp))
 
-            Spacer(Modifier.height(26.dp))
-
-            when (selectedTab) {
+            when (tab) {
                 "Home" -> {
-                    Text("BUILD. LEARN. REBUILD.", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-                    Spacer(Modifier.height(8.dp))
-                    Text("Turning ideas into\nreal projects.", color = Color.White, fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.ExtraBold)
-                    Spacer(Modifier.height(12.dp))
-                    Text("A space to track experiments, products and the skills behind them.", color = Muted, fontSize = 14.sp, lineHeight = 21.sp)
-                    Spacer(Modifier.height(22.dp))
-                    Button(
-                        onClick = { selectedTab = "Projects" },
-                        colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Ink),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth().height(52.dp)
+                    Text("PERSONAL WORKSPACE  /  HOME", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.7.sp)
+                    Spacer(Modifier.height(9.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                Brush.linearGradient(listOf(Color(0xFF183B66), Color(0xFF172C48), Color(0xFF18233A))),
+                                RoundedCornerShape(24.dp)
+                            )
+                            .padding(20.dp)
                     ) {
-                        Text("EXPLORE MY PROJECTS", fontWeight = FontWeight.Bold)
+                        Column {
+                            Surface(color = Color(0x334DA3FF), shape = RoundedCornerShape(30.dp)) {
+                                Text("  ✦  DEVELOPER MODE  ", color = Cyan, fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 7.dp))
+                            }
+                            Spacer(Modifier.height(16.dp))
+                            Text("Welcome to your\nworkspace.", color = White, fontSize = 29.sp, lineHeight = 34.sp, fontWeight = FontWeight.ExtraBold)
+                            Spacer(Modifier.height(9.dp))
+                            Text("Build ideas. Explore technology. Keep improving.", color = Color(0xFFD0DCEC), fontSize = 13.sp, lineHeight = 19.sp)
+                            Spacer(Modifier.height(18.dp))
+                            Button(
+                                onClick = { tab = "Projects" },
+                                colors = ButtonDefaults.buttonColors(containerColor = Blue, contentColor = Desktop),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Text("Open projects  →", fontWeight = FontWeight.Bold)
+                            }
+                        }
                     }
+
                     Spacer(Modifier.height(22.dp))
-                    Text("OVERVIEW", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-                    Spacer(Modifier.height(10.dp))
+                    SectionLabel("QUICK ACCESS", "Your pinned workspace shortcuts")
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        StatCard("03", "PROJECTS", Modifier.weight(1f))
-                        StatCard("02", "CORE AREAS", Modifier.weight(1f))
-                        StatCard("01", "MISSION", Modifier.weight(1f))
+                        ShortcutTile("▦", "Projects", Modifier.weight(1f)) { tab = "Projects" }
+                        ShortcutTile("⚙", "About", Modifier.weight(1f)) { tab = "About" }
+                        ShortcutTile("⌘", "Quick panel", Modifier.weight(1f)) { showQuickPanel = true }
                     }
-                    Spacer(Modifier.height(24.dp))
-                    SectionHeading("FEATURED WORK", "Tap a card to see details")
-                    ProjectCard(projects[0]) { selectedProject = projects[0] }
-                    ProjectCard(projects[1]) { selectedProject = projects[1] }
-                }
-                "Projects" -> {
-                    Text("THE WORKBENCH", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-                    Spacer(Modifier.height(8.dp))
-                    Text("Projects", color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
-                    Spacer(Modifier.height(8.dp))
-                    Text("Ideas in progress, built one step at a time.", color = Muted, fontSize = 14.sp)
-                    Spacer(Modifier.height(20.dp))
-                    projects.forEach { project ->
-                        ProjectCard(project) { selectedProject = project }
+
+                    Spacer(Modifier.height(23.dp))
+                    SectionLabel("RECENT PROJECTS", "Select a window to view details")
+                    workProjects.take(2).forEach { project ->
+                        ProjectWindow(project) { opened = project }
                     }
-                }
-                else -> {
-                    Text("A LITTLE ABOUT THIS SPACE", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+
                     Spacer(Modifier.height(8.dp))
-                    Text("Curiosity first.\nProgress always.", color = Color.White, fontSize = 30.sp, lineHeight = 36.sp, fontWeight = FontWeight.ExtraBold)
-                    Spacer(Modifier.height(14.dp))
-                    Text("SHIVA REBUILD is a personal developer workspace: a place to learn by building, test ideas and keep improving.", color = Muted, fontSize = 15.sp, lineHeight = 23.sp)
-                    Spacer(Modifier.height(22.dp))
-                    InfoCard("FOCUS", "Native Android • Python • APIs • Web projects")
-                    InfoCard("APP VERSION", "1.0 • Native Android")
-                    InfoCard("PRINCIPLE", "Make it work. Make it clear. Make it better.")
-                    Spacer(Modifier.height(12.dp))
-                    OutlinedButton(
-                        onClick = { showAbout = true },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Accent)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().background(Window, RoundedCornerShape(16.dp)).padding(15.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("WHAT IS THIS APP?")
+                        Text("◈", color = Cyan, fontSize = 22.sp)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("BUILD STATUS", color = White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            Text("Workspace is ready for the next idea.", color = Grey, fontSize = 11.sp)
+                        }
+                        Surface(color = Color(0xFF17483F), shape = CircleShape) {
+                            Text(" READY ", color = Color(0xFF7CE7C0), fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(7.dp))
+                        }
                     }
+                }
+
+                "Projects" -> {
+                    Text("FILE EXPLORER  /  PROJECTS", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+                    Spacer(Modifier.height(8.dp))
+                    Text("My projects", color = White, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("A collection of things being built and learned.", color = Grey, fontSize = 13.sp)
+                    Spacer(Modifier.height(18.dp))
+                    Row(
+                        Modifier.fillMaxWidth().background(Window, RoundedCornerShape(12.dp)).padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("⌕", color = Blue, fontSize = 22.sp)
+                        Spacer(Modifier.width(9.dp))
+                        Text("This device  ›  Projects", color = Grey, fontSize = 12.sp)
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    workProjects.forEach { project -> ProjectWindow(project) { opened = project } }
+                }
+
+                else -> {
+                    Text("SYSTEM  /  ABOUT", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+                    Spacer(Modifier.height(10.dp))
+                    Text("About this\nworkspace.", color = White, fontSize = 30.sp, lineHeight = 35.sp, fontWeight = FontWeight.ExtraBold)
+                    Spacer(Modifier.height(10.dp))
+                    Text("SHIVA REBUILD is a personal developer space made for learning through practical projects and experimenting with new technology.", color = Grey, fontSize = 14.sp, lineHeight = 22.sp)
+                    Spacer(Modifier.height(20.dp))
+                    InfoWindow("PROFILE", "Independent learner • App and backend development")
+                    InfoWindow("TECH STACK", "Kotlin • Jetpack Compose • Python • FastAPI • Git")
+                    InfoWindow("APP DETAILS", "Version 1.1 • Native Android")
+                    InfoWindow("DESIGN", "Windows-inspired workspace interface")
                 }
             }
-            Spacer(Modifier.height(18.dp))
-            Text("SHIVA REBUILD  •  MADE TO KEEP MOVING", color = Color(0xFF65738A), fontSize = 9.sp, letterSpacing = 1.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+
+            Spacer(Modifier.height(20.dp))
+            Text("SHIVA REBUILD  •  BUILD / LEARN / REPEAT", color = Color(0xFF64748B), fontSize = 9.sp, letterSpacing = 1.1.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+            Spacer(Modifier.height(8.dp))
         }
     }
 
-    selectedProject?.let { project ->
+    opened?.let { project ->
         AlertDialog(
-            onDismissRequest = { selectedProject = null },
-            containerColor = Panel,
-            title = { Text(project.name, color = Color.White, fontWeight = FontWeight.Bold) },
+            onDismissRequest = { opened = null },
+            containerColor = Window,
+            title = { Text(project.name, color = White, fontWeight = FontWeight.Bold) },
             text = {
                 Column {
-                    Text(project.category, color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    Text(project.kind, color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                     Spacer(Modifier.height(10.dp))
-                    Text(project.description, color = Muted, lineHeight = 22.sp)
+                    Text(project.description, color = Grey, lineHeight = 21.sp)
                     Spacer(Modifier.height(12.dp))
-                    Text("STATUS  •  ${project.status}", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text("STATUS  •  ${project.status}", color = Blue, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
             },
             confirmButton = {
-                TextButton(onClick = { selectedProject = null }) {
-                    Text("CLOSE", color = Accent)
-                }
+                TextButton(onClick = { opened = null }) { Text("CLOSE", color = Cyan) }
             }
         )
     }
 
-    if (showAbout) {
+    if (showQuickPanel) {
         AlertDialog(
-            onDismissRequest = { showAbout = false },
-            containerColor = Panel,
-            title = { Text("SHIVA REBUILD", color = Color.White) },
-            text = { Text("This is a native Android application made with Kotlin and Jetpack Compose. The tabs, project cards and detail popups are interactive.", color = Muted, lineHeight = 22.sp) },
-            confirmButton = {
-                TextButton(onClick = { showAbout = false }) { Text("GOT IT", color = Accent) }
-            }
+            onDismissRequest = { showQuickPanel = false },
+            containerColor = Window,
+            title = { Text("Quick panel", color = White) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("SHIVA REBUILD", color = Cyan, fontWeight = FontWeight.Bold)
+                    Text("Workspace shortcuts", color = Grey)
+                    Text("• Projects: browse current work", color = White)
+                    Text("• About: view app and technology details", color = White)
+                    Text("• Home: return to the dashboard", color = White)
+                }
+            },
+            confirmButton = { TextButton(onClick = { showQuickPanel = false }) { Text("DONE", color = Cyan) } }
         )
     }
 }
 
 @Composable
-private fun StatCard(value: String, label: String, modifier: Modifier = Modifier) {
-    Surface(modifier = modifier, color = Panel, shape = RoundedCornerShape(16.dp)) {
-        Column(modifier = Modifier.padding(13.dp)) {
-            Text(value, color = Accent, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
-            Text(label, color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+private fun WindowTopBar() {
+    Row(
+        modifier = Modifier.fillMaxWidth().background(Window, RoundedCornerShape(15.dp)).padding(horizontal = 13.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Box(Modifier.size(8.dp).background(Color(0xFFF87171), CircleShape))
+            Box(Modifier.size(8.dp).background(Color(0xFFFBBF24), CircleShape))
+            Box(Modifier.size(8.dp).background(Color(0xFF4ADE80), CircleShape))
+        }
+        Spacer(Modifier.width(12.dp))
+        Text("▦", color = Blue, fontSize = 17.sp)
+        Spacer(Modifier.width(8.dp))
+        Text("SHIVA REBUILD", color = White, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+        Spacer(Modifier.weight(1f))
+        Text("v1.1", color = Grey, fontSize = 10.sp)
+    }
+}
+
+@Composable
+private fun Taskbar(selected: String, onSelect: (String) -> Unit) {
+    NavigationBar(containerColor = Color(0xFF101B2D), contentColor = White, tonalElevation = 10.dp) {
+        listOf("Home", "Projects", "About").forEach { item ->
+            NavigationBarItem(
+                selected = selected == item,
+                onClick = { onSelect(item) },
+                icon = {
+                    Text(
+                        when (item) { "Home" -> "⊞"; "Projects" -> "▤"; else -> "ⓘ" },
+                        fontSize = 20.sp
+                    )
+                },
+                label = { Text(item, fontSize = 10.sp) },
+                colors = NavigationBarItemDefaults.colors(
+                    selectedIconColor = Cyan,
+                    selectedTextColor = Cyan,
+                    indicatorColor = Color(0xFF203B5C),
+                    unselectedIconColor = Grey,
+                    unselectedTextColor = Grey
+                )
+            )
         }
     }
 }
 
 @Composable
-private fun SectionHeading(title: String, subtitle: String) {
-    Text(title, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-    Text(subtitle, color = Muted, fontSize = 11.sp)
-    Spacer(Modifier.height(10.dp))
+private fun SectionLabel(title: String, subtitle: String) {
+    Text(title, color = White, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+    Spacer(Modifier.height(3.dp))
+    Text(subtitle, color = Grey, fontSize = 11.sp)
+    Spacer(Modifier.height(11.dp))
 }
 
 @Composable
-private fun ProjectCard(project: Project, onClick: () -> Unit) {
+private fun ShortcutTile(symbol: String, title: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Surface(modifier = modifier.clickable { onClick() }, color = Tile, shape = RoundedCornerShape(15.dp)) {
+        Column(Modifier.padding(vertical = 15.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(symbol, color = Cyan, fontSize = 24.sp)
+            Spacer(Modifier.height(7.dp))
+            Text(title, color = White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+@Composable
+private fun ProjectWindow(project: WorkProject, onClick: () -> Unit) {
     Surface(
         modifier = Modifier.fillMaxWidth().padding(bottom = 11.dp).clickable { onClick() },
-        color = Panel,
-        shape = RoundedCornerShape(18.dp)
+        color = Window,
+        shape = RoundedCornerShape(17.dp)
     ) {
-        Column(modifier = Modifier.padding(17.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                Text(project.category, color = Accent, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                Text("↗", color = Accent, fontSize = 18.sp)
+        Column(Modifier.padding(15.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier.size(42.dp).background(
+                        Brush.linearGradient(listOf(Color(0xFF1D4D78), Color(0xFF273A60))),
+                        RoundedCornerShape(12.dp)
+                    ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(project.symbol, color = Cyan, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(project.name, color = White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Text(project.kind, color = Grey, fontSize = 9.sp, letterSpacing = 0.8.sp)
+                }
+                Text("↗", color = Blue, fontSize = 20.sp)
             }
-            Spacer(Modifier.height(9.dp))
-            Text(project.name, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(5.dp))
-            Text(project.description, color = Muted, fontSize = 12.sp, lineHeight = 18.sp)
-            Spacer(Modifier.height(12.dp))
-            Text(project.status, color = Color(0xFFB8C7D9), fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+            Spacer(Modifier.height(11.dp))
+            Text(project.description, color = Grey, fontSize = 11.sp, lineHeight = 17.sp)
+            Spacer(Modifier.height(11.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(6.dp).background(Cyan, CircleShape))
+                Spacer(Modifier.width(7.dp))
+                Text(project.status, color = Cyan, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                Spacer(Modifier.weight(1f))
+                Text("OPEN WINDOW  →", color = Blue, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+            }
         }
     }
 }
 
 @Composable
-private fun InfoCard(title: String, detail: String) {
-    Surface(modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp), color = Panel, shape = RoundedCornerShape(16.dp)) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(title, color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+private fun InfoWindow(title: String, detail: String) {
+    Surface(modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp), color = Window, shape = RoundedCornerShape(15.dp)) {
+        Column(Modifier.padding(16.dp)) {
+            Text(title, color = Cyan, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
             Spacer(Modifier.height(6.dp))
-            Text(detail, color = Color.White, fontSize = 14.sp)
+            Text(detail, color = White, fontSize = 13.sp, lineHeight = 19.sp)
         }
     }
 }
