@@ -28,6 +28,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
+import org.json.JSONObject
 private val Purple=Color(0xFF6845E8);private val Page=Color(0xFFF8F8FC);private val Ink=Color(0xFF17172A);private val Muted=Color(0xFF85859A)
 class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);setContent{FixerApp()}}}
 @Composable private fun FixerApp(){
@@ -38,10 +41,38 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
  var mode by remember{mutableStateOf("Login")};var base by remember{mutableStateOf("")};var user by remember{mutableStateOf("")};var pass by remember{mutableStateOf("")};var recovery by remember{mutableStateOf("")};var newPass by remember{mutableStateOf("")}
  var busy by remember{mutableStateOf(false)};var error by remember{mutableStateOf("")};var info by remember{mutableStateOf("")};var recoveryKey by remember{mutableStateOf("")}
  var inbox by remember{mutableStateOf(emptyList<FixerConversation>())};var query by remember{mutableStateOf("")};var results by remember{mutableStateOf(emptyList<FixerPeer>())};var active by remember{mutableStateOf<FixerConversation?>(null)};var messages by remember{mutableStateOf(emptyList<FixerMessage>())};var myId by remember{mutableStateOf(session?.userId.orEmpty())}
+ val realtime = remember { FixerRealtime() }
+ val latestActive by rememberUpdatedState(active)
  suspend fun task(block:suspend()->Unit){busy=true;error="";try{block()}catch(e:Exception){error=e.message?:"Something went wrong"}finally{busy=false}}
  suspend fun refreshInbox(s:FixerSession){inbox=withContext(Dispatchers.IO){FixerApi.conversations(s.baseUrl,s.token)}}
  suspend fun refreshMessages(s:FixerSession,c:FixerConversation){messages=withContext(Dispatchers.IO){FixerApi.messages(s.baseUrl,s.token,c.id)};withContext(Dispatchers.IO){messages.filter{it.senderId!=myId}.forEach{runCatching{FixerApi.markRead(s.baseUrl,s.token,it.id)}}}}
  LaunchedEffect(session?.token){session?.let{s->runCatching{refreshInbox(s)}.onFailure{error=it.message?:"Unable to load inbox"}}}
+ DisposableEffect(session?.token) {
+  val current = session
+  if (current != null) {
+   realtime.start(current) { raw ->
+    runCatching {
+     val event = JSONObject(raw)
+     val type = event.optString("type")
+     if (type == "message.new" || type == "message.delivered" || type == "message.read") {
+      scope.launch {
+       runCatching {
+        refreshInbox(current)
+        val opened = latestActive
+        if (opened != null) {
+         val incomingConversation = event.optJSONObject("message")?.optString("conversation_id").orEmpty()
+         if (incomingConversation.isBlank() || incomingConversation == opened.id) {
+          refreshMessages(current, opened)
+         }
+        }
+       }.onFailure { error = it.message ?: "Live update failed" }
+      }
+     }
+    }
+   }
+  }
+  onDispose { realtime.stop() }
+ }
  MaterialTheme(colorScheme=lightColorScheme(primary=Purple,background=Page,surface=Color.White,onBackground=Ink,onSurface=Ink)){
   if(showSplash){Box(Modifier.fillMaxSize().background(Color.White),contentAlignment=Alignment.Center){Image(painterResource(R.drawable.fixer_logo),"FIXER logo",Modifier.fillMaxWidth().padding(horizontal=18.dp),contentScale=ContentScale.Fit)}}else if(session==null){
    Column(Modifier.fillMaxSize().background(Page).padding(22.dp),verticalArrangement=Arrangement.Center){
