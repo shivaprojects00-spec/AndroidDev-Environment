@@ -420,11 +420,6 @@ async def send_message(conversation_id: str, payload: MessageCreateIn, backgroun
         ConversationMember.conversation_id == conversation_id, ConversationMember.user_id != me.id)).all()
     if any(blocked_either_way(db, me.id, peer_id) for peer_id in peer_ids):
         raise HTTPException(status_code=403, detail="Messaging unavailable")
-    shard_capacity = get_shard_storage_stat(conversation.storage_shard)
-    if not shard_capacity or not shard_capacity["available"]:
-        raise HTTPException(status_code=503, detail="Message storage is temporarily unavailable; the app can retry safely")
-    if shard_capacity["storage_bytes"] >= int(shard_capacity["limit_bytes"] * 0.95):
-        raise HTTPException(status_code=507, detail="Message storage is near its configured limit; the app will keep the message queued for retry")
     try:
         with shard_session(conversation.storage_shard) as shard_db:
             existing = shard_db.scalar(select(Message).where(
@@ -432,9 +427,19 @@ async def send_message(conversation_id: str, payload: MessageCreateIn, backgroun
                 Message.sender_user_id == me.id,
                 Message.client_message_id == payload.client_message_id))
             if existing:
-                if existing.body != payload.body:
-                    raise HTTPException(status_code=409, detail="Client message ID was already used")
-                return {"message": serialize_message(existing), "duplicate": True}
+                if existing.expires_at <= datetime.now(timezone.utc):
+                    shard_db.execute(delete(MessageReaction).where(MessageReaction.message_id == existing.id))
+                    shard_db.delete(existing)
+                    shard_db.commit()
+                else:
+                    if existing.body != payload.body:
+                        raise HTTPException(status_code=409, detail="Client message ID was already used")
+                    return {"message": serialize_message(existing), "duplicate": True}
+            shard_capacity = get_shard_storage_stat(conversation.storage_shard)
+            if not shard_capacity or not shard_capacity["available"]:
+                raise HTTPException(status_code=503, detail="Message storage is temporarily unavailable; the app can retry safely")
+            if shard_capacity["storage_bytes"] >= int(shard_capacity["limit_bytes"] * 0.95):
+                raise HTTPException(status_code=507, detail="Message storage is near its configured limit; the app will keep the message queued for retry")
             message = Message(
                 id=new_message_id(conversation.storage_shard),
                 conversation_id=conversation_id,
