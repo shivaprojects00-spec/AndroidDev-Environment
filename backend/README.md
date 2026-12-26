@@ -33,7 +33,31 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000
 
 On Termux, run `bash start-termux.sh` from the backend directory. API docs: `http://127.0.0.1:8000/docs`. For local Android testing on the same phone, use `http://127.0.0.1:8000` or `http://localhost:8000` in the app; the Android client permits cleartext HTTP only for loopback hosts. Remote deployments must use HTTPS.
 
-Default database is SQLite at `backend/fixer.db`. Local/Termux setup uses `requirements.txt` and SQLite. Hosted PostgreSQL deployments use `requirements-postgres.txt`, which adds the psycopg driver. Tests use `requirements-dev.txt` locally or `requirements-test-postgres.txt` in CI. Set `DATABASE_URL` (Neon connection URLs are supported) and a strong random `FIXER_JWT_SECRET` before deployment. The built-in development secret must never be used in production.
+The primary metadata database is configured with `DATABASE_URL`. Local/Termux setup defaults to SQLite. Hosted deployments use PostgreSQL and `requirements-postgres.txt`.
+
+### Non-replicating message storage
+
+Message bodies and reactions live in dedicated PostgreSQL shards; account/device/conversation metadata stays in the primary database. A conversation is assigned to exactly one shard and never moves automatically. Message rows are not copied between providers. Each message ID carries its shard prefix, so receipts, edits, deletes and reactions route directly to the correct database.
+
+Configure `FIXER_MESSAGE_SHARDS` as a JSON object mapping stable shard IDs to PostgreSQL URLs, for example:
+
+```json
+{"s0":"postgresql://...","s1":"postgresql://..."}
+```
+
+Keep existing shard IDs and URLs stable. Add new IDs (`s2`, `s3`, etc.) only when adding capacity; do not rename or reorder existing IDs. New conversations are distributed across healthy shards. The allocator stops assigning new conversations to a shard when its database reaches 85% of `FIXER_MESSAGE_SHARD_LIMIT_BYTES` (default 900,000,000 bytes), preserving headroom. Existing conversations remain pinned to their original shard. If that shard is unavailable, message operations return a retryable 503; the Android encrypted outbox retries when service returns. This is not replica failover: no duplicate live message copies are maintained, so permanent loss of a shard can lose its unique message data.
+
+Neon Free currently provides 1 GB per project and up to 20 GB across projects; each project has its own compute and network quotas. A practical layout is Prisma Postgres (up to 2 GB) for metadata plus multiple Neon projects for message shards, up to the account's aggregate free storage cap. The total is not a single pooled database and each shard is a separate failure domain. See the provider plans before provisioning: https://neon.com/docs/introduction/plans and https://www.prisma.io/postgres/free-postgresql-hosting.
+
+### Rolling retention
+
+Every message receives a fixed `expires_at` timestamp 20 days after creation. The GitHub Actions workflow `.github/workflows/fixer-retention-cleanup.yml` deletes expired messages and their reactions in bounded batches every 15 minutes. It also removes expired/consumed authentication challenges. Configure these GitHub Actions secrets:
+- `FIXER_DATABASE_URL`: same primary metadata database URL as Render's `DATABASE_URL`.
+- `FIXER_MESSAGE_SHARDS`: same JSON shard map as Render's `FIXER_MESSAGE_SHARDS`.
+
+The retention job must be enabled and its secrets set before accepting real users. Provider point-in-time recovery may retain recent database change history for a short recovery window; it is not a second application-level message copy. The 20-day cleanup schedule is best-effort within the workflow schedule delay.
+
+Set a strong random `FIXER_JWT_SECRET` before deployment. The built-in development secret must never be used in production.
 
 ## Tests
 
