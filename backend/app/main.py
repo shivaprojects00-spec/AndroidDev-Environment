@@ -384,30 +384,49 @@ def list_conversations(me: User = Depends(current_user), db: Session = Depends(g
 
 @app.post("/conversations/{conversation_id}/messages", status_code=201)
 async def send_message(conversation_id: str, payload: MessageCreateIn, background_tasks: BackgroundTasks, me: User = Depends(current_user), db: Session = Depends(get_db)):
+    conversation = db.get(Conversation, conversation_id)
+    if conversation is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
     member_or_404(db, conversation_id, me.id)
     peer_ids = db.scalars(select(ConversationMember.user_id).where(
         ConversationMember.conversation_id == conversation_id, ConversationMember.user_id != me.id)).all()
     if any(blocked_either_way(db, me.id, peer_id) for peer_id in peer_ids):
         raise HTTPException(status_code=403, detail="Messaging unavailable")
-    existing = db.scalar(select(Message).where(Message.sender_user_id == me.id,
-        Message.client_message_id == payload.client_message_id))
-    if existing:
-        if existing.conversation_id != conversation_id or existing.body != payload.body:
-            raise HTTPException(status_code=409, detail="Client message ID was already used")
-        return {"message": serialize_message(existing), "duplicate": True}
-    message = Message(conversation_id=conversation_id, sender_user_id=me.id,
-        client_message_id=payload.client_message_id, body=payload.body)
-    db.add(message)
     try:
-        db.commit()
-    except IntegrityError:
-        db.rollback()
-        existing = db.scalar(select(Message).where(Message.sender_user_id == me.id,
-            Message.client_message_id == payload.client_message_id))
-        if existing and existing.conversation_id == conversation_id and existing.body == payload.body:
-            return {"message": serialize_message(existing), "duplicate": True}
-        raise HTTPException(status_code=409, detail="Message ID conflict")
-    db.refresh(message)
+        with shard_session(conversation.storage_shard) as shard_db:
+            existing = shard_db.scalar(select(Message).where(
+                Message.conversation_id == conversation_id,
+                Message.sender_user_id == me.id,
+                Message.client_message_id == payload.client_message_id))
+            if existing:
+                if existing.body != payload.body:
+                    raise HTTPException(status_code=409, detail="Client message ID was already used")
+                return {"message": serialize_message(existing), "duplicate": True}
+            message = Message(
+                id=new_message_id(conversation.storage_shard),
+                conversation_id=conversation_id,
+                sender_user_id=me.id,
+                client_message_id=payload.client_message_id,
+                body=payload.body,
+                expires_at=datetime.now(timezone.utc) + timedelta(days=20),
+            )
+            shard_db.add(message)
+            try:
+                shard_db.commit()
+            except IntegrityError:
+                shard_db.rollback()
+                existing = shard_db.scalar(select(Message).where(
+                    Message.conversation_id == conversation_id,
+                    Message.sender_user_id == me.id,
+                    Message.client_message_id == payload.client_message_id))
+                if existing and existing.body == payload.body:
+                    return {"message": serialize_message(existing), "duplicate": True}
+                raise HTTPException(status_code=409, detail="Message ID conflict")
+            shard_db.refresh(message)
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=503, detail="This conversation's storage shard is temporarily unavailable; the app can retry safely")
     await connections.broadcast_message(db, conversation_id, message)
     device_rows = db.scalars(select(DeviceCredential).where(
         DeviceCredential.user_id.in_(peer_ids),
@@ -424,6 +443,9 @@ async def send_message(conversation_id: str, payload: MessageCreateIn, backgroun
 @app.get("/conversations/{conversation_id}/messages")
 def get_messages(conversation_id: str, before: str | None = None,
     limit: int = Query(default=50, ge=1, le=100), me: User = Depends(current_user), db: Session = Depends(get_db)):
+    conversation = db.get(Conversation, conversation_id)
+    if conversation is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
     member_or_404(db, conversation_id, me.id)
     query = select(Message).where(Message.conversation_id == conversation_id)
     if before:
@@ -432,8 +454,12 @@ def get_messages(conversation_id: str, before: str | None = None,
         except ValueError:
             raise HTTPException(status_code=400, detail="Invalid before timestamp")
         query = query.where(Message.created_at < cursor)
-    rows = db.scalars(query.order_by(Message.created_at.desc()).limit(limit)).all()
-    return {"messages": [serialize_message(row) for row in reversed(rows)]}
+    try:
+        with shard_session(conversation.storage_shard) as shard_db:
+            rows = shard_db.scalars(query.order_by(Message.created_at.desc()).limit(limit)).all()
+            return {"messages": [serialize_message(row) for row in reversed(rows)]}
+    except Exception:
+        raise HTTPException(status_code=503, detail="This conversation's storage shard is temporarily unavailable")
 
 
 @app.post("/users/{target_id}/block")
