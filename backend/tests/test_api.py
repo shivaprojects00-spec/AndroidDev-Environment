@@ -133,6 +133,34 @@ def test_device_challenge_signature_is_one_time_and_bound_to_key():
     assert client.post("/auth/register-device", json=proof).status_code == 401
 
 
+def test_push_token_is_bound_to_authenticated_device():
+    _, headers = register("PushUser")
+    saved = client.put("/devices/push-token", json={"token": "fcm-registration-token-1234567890"}, headers=headers)
+    assert saved.status_code == 200
+    assert saved.json() == {"status": "push_token_saved"}
+    cleared = client.delete("/devices/push-token", headers=headers)
+    assert cleared.status_code == 200
+    invalid = client.put("/devices/push-token", json={"token": "short"}, headers=headers)
+    assert invalid.status_code == 422
+
+
+def test_offline_recipient_gets_fcm_task(monkeypatch):
+    import app.main as main_module
+    _, sender = register("PushSender")
+    _, recipient = register("PushRecipient")
+    assert client.put("/devices/push-token", json={"token": "recipient-fcm-token-123456789"}, headers=recipient).status_code == 200
+    conversation = client.post("/conversations", json={"username": "PushRecipient"}, headers=sender).json()["conversation_id"]
+    sent_notifications = []
+    monkeypatch.setattr(main_module, "send_fcm_notification", lambda *args: sent_notifications.append(args) or True)
+    response = client.post(
+        f"/conversations/{conversation}/messages",
+        json={"client_message_id": "push-message-0001", "body": "Background hello"},
+        headers=sender,
+    )
+    assert response.status_code == 201
+    assert sent_notifications == [("recipient-fcm-token-123456789", "PushSender", "Background hello", conversation)]
+
+
 def test_conversation_message_idempotency_and_membership_privacy():
     _, alice = register("Alice")
     _, bob = register("Bob")
