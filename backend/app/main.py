@@ -1,3 +1,4 @@
+from contextlib import asynccontextmanager
 from datetime import datetime
 
 from fastapi import Depends, FastAPI, HTTPException, Query
@@ -11,7 +12,7 @@ from app.models import Conversation, ConversationMember, Message, User, UserBloc
 from app.schemas import ConversationCreateIn, LoginIn, MessageCreateIn, RecoverIn, RegisterIn, ReportIn
 from app.security import create_access_token, decode_access_token, hash_secret, new_recovery_key, verify_secret
 
-app = FastAPI(title="FIXER API", description="Account and messaging API for FIXER.", version="0.2.0")
+@asynccontextmanager\nasync def lifespan(_app: FastAPI):\n    # MVP bootstrap only. Replace with reviewed, versioned migrations before production.\n    Base.metadata.create_all(bind=engine)\n    yield\n\n\napp = FastAPI(title="FIXER API", description="Account and messaging API for FIXER.", version="0.2.0", lifespan=lifespan)
 bearer = HTTPBearer(auto_error=False)
 
 
