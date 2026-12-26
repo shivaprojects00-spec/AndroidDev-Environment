@@ -61,3 +61,7 @@ class DeviceChallengeIn(BaseModel):
 class DeviceProofIn(BaseModel):
     challenge_id: str = Field(min_length=36, max_length=36)
     signature: str = Field(min_length=40, max_length=256)
+
+
+class DeviceRecoverIn(DeviceProofIn):
+    recovery_key: str = Field(min_length=12, max_length=128)
