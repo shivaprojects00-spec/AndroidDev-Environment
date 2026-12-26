@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - main
-      - feature/fixer-backend-foundation
     paths:
       - 'backend/**'
       - '.github/workflows/fixer-backend-tests.yml'
