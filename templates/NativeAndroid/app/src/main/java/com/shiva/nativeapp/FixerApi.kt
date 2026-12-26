@@ -27,9 +27,22 @@ object FixerApi {
    return json
   } catch(e:FixerApiException){throw e}catch(e:Exception){throw FixerApiException(e.message?:"Unable to reach FIXER server")}finally{c.disconnect()}
  }
- fun register(b:String,u:String,p:String)=call(b,"/auth/register","POST",body=JSONObject().put("username",u).put("password",p))
- fun login(b:String,u:String,p:String)=call(b,"/auth/login","POST",body=JSONObject().put("username",u).put("password",p))
- fun recover(b:String,u:String,k:String,p:String)=call(b,"/auth/recover","POST",body=JSONObject().put("username",u).put("recovery_key",k).put("new_password",p))
+ private fun deviceAuth(b:String,u:String,purpose:String,recoveryKey:String?=null):JSONObject {
+  val publicKey=FixerDeviceIdentity.publicKey()
+  val challenge=call(b,"/auth/challenge/"+purpose,"POST",body=JSONObject().put("username",u).put("public_key",publicKey))
+  val challengeId=challenge.getString("challenge_id")
+  val signature=FixerDeviceIdentity.sign(challenge.getString("challenge"))
+  val proof=JSONObject().put("challenge_id",challengeId).put("signature",signature)
+  return when(purpose){
+   "register"->call(b,"/auth/register-device","POST",body=proof)
+   "login"->call(b,"/auth/login-device","POST",body=proof)
+   "recover"->call(b,"/auth/recover-device","POST",body=proof.put("recovery_key",recoveryKey))
+   else->throw FixerApiException("Unknown device authentication mode")
+  }
+ }
+ fun registerDevice(b:String,u:String)=deviceAuth(b,u,"register")
+ fun loginDevice(b:String,u:String)=deviceAuth(b,u,"login")
+ fun recoverDevice(b:String,u:String,key:String)=deviceAuth(b,u,"recover",key)
  fun search(b:String,t:String,q:String):List<FixerPeer>{val a=call(b,"/users/search?q="+java.net.URLEncoder.encode(q,"UTF-8"),token=t).optJSONArray("users")?:JSONArray();return (0 until a.length()).map{val x=a.getJSONObject(it);FixerPeer(x.getString("id"),x.getString("username"))}}
  fun openConversation(b:String,t:String,u:String)=call(b,"/conversations","POST",t,JSONObject().put("username",u)).getString("conversation_id")
  fun conversations(b:String,t:String):List<FixerConversation>{val a=call(b,"/conversations",token=t).optJSONArray("conversations")?:JSONArray();return (0 until a.length()).map{val x=a.getJSONObject(it);val p=x.optJSONArray("participants")?:JSONArray();FixerConversation(x.getString("conversation_id"),if(p.length()>0)p.getJSONObject(0).optString("username") else "Conversation",x.optJSONObject("last_message")?.optString("body").orEmpty(),if(p.length()>0)p.getJSONObject(0).optString("id") else "")}}
