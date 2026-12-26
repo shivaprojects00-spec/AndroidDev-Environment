@@ -136,13 +136,21 @@ def test_websocket_delivers_messages_and_read_receipts():
 
             delivered = client.post(f"/messages/{message_id}/delivered", headers=bob)
             assert delivered.status_code == 200
+            assert delivered.json()["changed"] is True
             delivered_event = sender_socket.receive_json()
             assert delivered_event == {"type": "message.delivered", "message_id": message_id}
+            duplicate_delivery = client.post(f"/messages/{message_id}/delivered", headers=bob)
+            assert duplicate_delivery.status_code == 200
+            assert duplicate_delivery.json()["changed"] is False
 
             read = client.post(f"/messages/{message_id}/read", headers=bob)
             assert read.status_code == 200
+            assert read.json()["changed"] is True
             read_event = sender_socket.receive_json()
             assert read_event == {"type": "message.read", "message_id": message_id}
+            duplicate_read = client.post(f"/messages/{message_id}/read", headers=bob)
+            assert duplicate_read.status_code == 200
+            assert duplicate_read.json()["changed"] is False
             assert bob_data["user"]["id"] != alice_data["user"]["id"]
 
 
