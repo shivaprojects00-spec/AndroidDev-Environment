@@ -51,7 +51,7 @@ Neon Free currently provides 1 GB per project and up to 20 GB across projects; e
 
 ### Rolling retention
 
-Every message receives a fixed `expires_at` timestamp 20 days after creation. The API process runs a bounded-batch cleanup worker every 15 minutes while it is awake and immediately after startup. Expired messages and their reactions are deleted; expired/consumed authentication challenges are also removed. When the free API sleeps due to inactivity, cleanup runs on its next wake before the service resumes normal use. Expired messages are therefore not intended to remain accessible while waiting for physical cleanup. Provider point-in-time recovery may retain recent change history for a short recovery window; it is not a second application-level message copy.
+Every message receives a fixed `expires_at` timestamp 20 days after creation. The API process runs a bounded-batch cleanup worker every 15 minutes while it is awake and immediately after startup. Expired messages and their reactions are deleted; expired/consumed authentication challenges are also removed. The Android encrypted offline outbox applies the same 20-day expiry when it is next opened or retried. When the free API sleeps due to inactivity, server cleanup runs on its next wake before the service resumes normal use. Expired messages are therefore not intended to remain accessible while waiting for physical cleanup. Provider point-in-time recovery may retain recent change history for a short recovery window; it is not a second application-level message copy.
 
 Set a strong random `FIXER_JWT_SECRET` before deployment. The built-in development secret must never be used in production.
 
