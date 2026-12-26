@@ -1,5 +1,6 @@
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone, timedelta
+import secrets
 
 from fastapi import Depends, FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -8,9 +9,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.database import Base, SessionLocal, engine, get_db
-from app.models import Conversation, ConversationMember, Message, MessageReaction, User, UserBlock, UserReport
-from app.schemas import ConversationCreateIn, LoginIn, MessageCreateIn, MessageEditIn, ReactionIn, RecoverIn, RegisterIn, ReportIn
-from app.security import create_access_token, decode_access_token, hash_secret, new_recovery_key, verify_secret
+from app.models import AuthChallenge, Conversation, ConversationMember, DeviceCredential, Message, MessageReaction, User, UserBlock, UserReport
+from app.schemas import ConversationCreateIn, DeviceChallengeIn, DeviceProofIn, MessageCreateIn, MessageEditIn, ReactionIn, ReportIn
+from app.security import create_access_token, decode_access_token, device_fingerprint, hash_secret, new_recovery_key, verify_device_signature, verify_secret
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
@@ -107,40 +108,147 @@ def health(db: Session = Depends(get_db)):
     return {"status": "ok", "service": "fixer-api", "stage": "mvp"}
 
 
-@app.post("/auth/register", status_code=201)
-def register(payload: RegisterIn, db: Session = Depends(get_db)):
-    recovery_key = new_recovery_key()
-    user = User(username=payload.username, username_normalized=payload.username.casefold(),
-                password_hash=hash_secret(payload.password), recovery_key_hash=hash_secret(recovery_key))
+
+def _challenge_message(challenge: AuthChallenge) -> str:
+    fingerprint = device_fingerprint(challenge.public_key)
+    return "|".join(("FIXER-AUTH", challenge.purpose, challenge.id, challenge.nonce,
+                     challenge.username_normalized, fingerprint))
+
+
+def _get_valid_challenge(db: Session, challenge_id: str, purpose: str) -> AuthChallenge:
+    challenge = db.get(AuthChallenge, challenge_id)
+    now = datetime.now(timezone.utc)
+    if challenge is None or challenge.purpose != purpose or challenge.consumed_at is not None:
+        raise HTTPException(status_code=401, detail="Authentication challenge is invalid or already used")
+    expires = challenge.expires_at
+    if expires.tzinfo is None:
+        expires = expires.replace(tzinfo=timezone.utc)
+    if expires <= now:
+        raise HTTPException(status_code=401, detail="Authentication challenge expired")
+    return challenge
+
+
+@app.post("/auth/challenge/{purpose}")
+def create_device_challenge(purpose: str, payload: DeviceChallengeIn, db: Session = Depends(get_db)):
+    if purpose not in {"register", "login", "recover"}:
+        raise HTTPException(status_code=404, detail="Unknown authentication purpose")
+    normalized = payload.username.casefold()
+    fingerprint = device_fingerprint(payload.public_key)
+    user = db.scalar(select(User).where(User.username_normalized == normalized))
+    if purpose == "register" and user is not None:
+        raise HTTPException(status_code=409, detail="Username is already taken")
+    if purpose in {"login", "recover"} and (user is None or not user.is_active):
+        raise HTTPException(status_code=404, detail="Account not found")
+    if purpose == "login":
+        device = db.scalar(select(DeviceCredential).where(
+            DeviceCredential.user_id == user.id,
+            DeviceCredential.fingerprint == fingerprint,
+            DeviceCredential.revoked_at.is_(None)))
+        if device is None:
+            raise HTTPException(status_code=401, detail="This device is not registered to the account")
+    challenge = AuthChallenge(
+        username=payload.username,
+        username_normalized=normalized,
+        purpose=purpose,
+        public_key=payload.public_key,
+        nonce=secrets.token_urlsafe(32),
+        expires_at=datetime.now(timezone.utc) + timedelta(minutes=2),
+    )
+    db.add(challenge)
+    db.commit()
+    return {"challenge_id": challenge.id, "challenge": _challenge_message(challenge),
+            "expires_in_seconds": 120}
+
+
+@app.post("/auth/register-device", status_code=201)
+def register_device(payload: DeviceProofIn, db: Session = Depends(get_db)):
+    challenge = _get_valid_challenge(db, payload.challenge_id, "register")
+    if not verify_device_signature(challenge.public_key, _challenge_message(challenge), payload.signature):
+        raise HTTPException(status_code=401, detail="Device proof is invalid")
+    user = User(
+        username=challenge.username,
+        username_normalized=challenge.username_normalized,
+        # Legacy columns remain populated for compatibility with existing databases;
+        # these random values are never accepted for authentication.
+        password_hash=hash_secret(secrets.token_urlsafe(48)),
+        recovery_key_hash=hash_secret(new_recovery_key()),
+    )
     db.add(user)
     try:
+        db.flush()
+        db.add(DeviceCredential(user_id=user.id, public_key=challenge.public_key,
+                                fingerprint=device_fingerprint(challenge.public_key)))
+        challenge.consumed_at = datetime.now(timezone.utc)
         db.commit()
     except IntegrityError:
         db.rollback()
         raise HTTPException(status_code=409, detail="Username is already taken")
     db.refresh(user)
+    recovery_key = new_recovery_key()
+    user.recovery_key_hash = hash_secret(recovery_key)
+    db.commit()
     return {"user": {"id": user.id, "username": user.username},
             "access_token": create_access_token(user.id), "token_type": "bearer",
-            "recovery_key": recovery_key, "recovery_key_notice": "Save this key safely. It is shown only once."}
+            "recovery_key": recovery_key,
+            "recovery_key_notice": "Save this recovery key safely. It is shown only once."}
 
 
-@app.post("/auth/login")
-def login(payload: LoginIn, db: Session = Depends(get_db)):
-    user = db.scalar(select(User).where(User.username_normalized == payload.username.casefold()))
-    if user is None or not user.is_active or not verify_secret(payload.password, user.password_hash):
-        raise HTTPException(status_code=401, detail="Incorrect username or password")
+@app.post("/auth/login-device")
+def login_device(payload: DeviceProofIn, db: Session = Depends(get_db)):
+    challenge = _get_valid_challenge(db, payload.challenge_id, "login")
+    if not verify_device_signature(challenge.public_key, _challenge_message(challenge), payload.signature):
+        raise HTTPException(status_code=401, detail="Device proof is invalid")
+    fingerprint = device_fingerprint(challenge.public_key)
+    user = db.scalar(select(User).where(User.username_normalized == challenge.username_normalized))
+    device = db.scalar(select(DeviceCredential).where(
+        DeviceCredential.user_id == user.id,
+        DeviceCredential.fingerprint == fingerprint,
+        DeviceCredential.revoked_at.is_(None)))
+    if device is None or device.public_key != challenge.public_key:
+        raise HTTPException(status_code=401, detail="Device credential is not active")
+    challenge.consumed_at = datetime.now(timezone.utc)
+    db.commit()
     return {"access_token": create_access_token(user.id), "token_type": "bearer",
             "user": {"id": user.id, "username": user.username}}
 
 
-@app.post("/auth/recover")
-def recover(payload: RecoverIn, db: Session = Depends(get_db)):
-    user = db.scalar(select(User).where(User.username_normalized == payload.username.casefold()))
-    if user is None or not verify_secret(payload.recovery_key, user.recovery_key_hash):
-        raise HTTPException(status_code=400, detail="Invalid username or recovery key")
-    user.password_hash = hash_secret(payload.new_password)
+@app.post("/auth/recover-device")
+def recover_device(payload: DeviceProofIn, recovery_key: str = Query(min_length=12, max_length=128),
+                   db: Session = Depends(get_db)):
+    challenge = _get_valid_challenge(db, payload.challenge_id, "recover")
+    user = db.scalar(select(User).where(User.username_normalized == challenge.username_normalized))
+    if user is None or not verify_secret(recovery_key, user.recovery_key_hash):
+        raise HTTPException(status_code=401, detail="Invalid username or recovery key")
+    if not verify_device_signature(challenge.public_key, _challenge_message(challenge), payload.signature):
+        raise HTTPException(status_code=401, detail="Device proof is invalid")
+    now = datetime.now(timezone.utc)
+    devices = db.scalars(select(DeviceCredential).where(
+        DeviceCredential.user_id == user.id, DeviceCredential.revoked_at.is_(None))).all()
+    for device in devices:
+        device.revoked_at = now
+    db.add(DeviceCredential(user_id=user.id, public_key=challenge.public_key,
+                            fingerprint=device_fingerprint(challenge.public_key)))
+    new_key = new_recovery_key()
+    user.recovery_key_hash = hash_secret(new_key)
+    challenge.consumed_at = now
     db.commit()
-    return {"status": "password_updated"}
+    return {"status": "device_recovered", "recovery_key": new_key,
+            "recovery_key_notice": "Old devices were revoked. Save this new recovery key."}
+
+
+@app.post("/auth/register")
+def legacy_register_disabled():
+    raise HTTPException(status_code=410, detail="Password authentication is disabled. Use device authentication.")
+
+
+@app.post("/auth/login")
+def legacy_login_disabled():
+    raise HTTPException(status_code=410, detail="Password authentication is disabled. Use device authentication.")
+
+
+@app.post("/auth/recover")
+def legacy_recover_disabled():
+    raise HTTPException(status_code=410, detail="Use device recovery with your one-time recovery key.")
 
 
 @app.get("/users/search")
