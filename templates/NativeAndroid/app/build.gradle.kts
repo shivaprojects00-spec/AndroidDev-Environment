@@ -46,6 +46,7 @@ val prepareFixerLauncherIcon by tasks.registering {
         }
         targetImage.parentFile.mkdirs()
         sourceImage.copyTo(targetImage, overwrite = true)
+        file("src/main/res/mipmap-nodpi/ic_launcher.webp").delete()
         println("FIXER launcher logo copied.")
     }
 }
