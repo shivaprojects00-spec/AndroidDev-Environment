@@ -49,6 +49,9 @@ def test_conversation_message_idempotency_and_membership_privacy():
     created = client.post("/conversations", json={"username": "Bob"}, headers=alice)
     assert created.status_code == 201
     conversation_id = created.json()["conversation_id"]
+    reused = client.post("/conversations", json={"username": "Bob"}, headers=alice)
+    assert reused.status_code == 201
+    assert reused.json() == {"conversation_id": conversation_id, "created": False}
     body = {"client_message_id": "device-message-0001", "body": "Hello Bob"}
     sent = client.post(f"/conversations/{conversation_id}/messages", json=body, headers=alice)
     assert sent.status_code == 201 and sent.json()["duplicate"] is False
