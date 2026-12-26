@@ -72,9 +72,11 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
      val event = JSONObject(raw)
      val type = event.optString("type")
      if (type == "session.expired") {
-      FixerSessionStore.clear(ctx)
-      session = null
-      error = "Session expired. Sign in again to continue."
+      scope.launch {
+       FixerSessionStore.clear(ctx)
+       session = null
+       error = "Session expired. Sign in again to continue."
+      }
      } else if (type == "message.new" || type == "message.delivered" || type == "message.read") {
       scope.launch {
        runCatching {
