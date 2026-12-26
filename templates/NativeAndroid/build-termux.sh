@@ -17,13 +17,21 @@ if [ "$JAVA_MAJOR" -lt 21 ]; then
   exit 1
 fi
 
-if [ ! -f "$SDK_DIR/platforms/android-34/android.jar" ]; then
-  echo "Android SDK platform 34 is missing: $SDK_DIR/platforms/android-34"
-  exit 1
+if [ ! -f "$SDK_DIR/platforms/android-35/android.jar" ] || [ ! -d "$SDK_DIR/build-tools/35.0.0" ]; then
+  SDKMANAGER="$(command -v sdkmanager || true)"
+  if [ -z "$SDKMANAGER" ] && [ -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
+    SDKMANAGER="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
+  fi
+  if [ -z "$SDKMANAGER" ]; then
+    echo "Android SDK 35 / Build Tools 35.0.0 are required, but sdkmanager was not found."
+    echo "Install platforms;android-35 and build-tools;35.0.0 with your Android SDK manager, then rerun."
+    exit 1
+  fi
+  yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" "platforms;android-35" "build-tools;35.0.0"
 fi
 
-if [ ! -d "$SDK_DIR/build-tools/34.0.0" ]; then
-  echo "Android Build Tools 34.0.0 are missing: $SDK_DIR/build-tools/34.0.0"
+if [ ! -f "$SDK_DIR/platforms/android-35/android.jar" ] || [ ! -d "$SDK_DIR/build-tools/35.0.0" ]; then
+  echo "Android SDK platform 35 or Build Tools 35.0.0 are still missing."
   exit 1
 fi
 
