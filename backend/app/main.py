@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.database import Base, SessionLocal, engine, get_db
 from app.models import AuthChallenge, Conversation, ConversationMember, DeviceCredential, Message, MessageReaction, User, UserBlock, UserReport
-from app.schemas import ConversationCreateIn, DeviceChallengeIn, DeviceProofIn, MessageCreateIn, MessageEditIn, ReactionIn, ReportIn
+from app.schemas import ConversationCreateIn, DeviceChallengeIn, DeviceProofIn, DeviceRecoverIn, MessageCreateIn, MessageEditIn, ReactionIn, ReportIn
 from app.security import create_access_token, decode_access_token, device_fingerprint, hash_secret, new_recovery_key, validate_device_public_key, verify_device_signature, verify_secret
 
 @asynccontextmanager
@@ -167,13 +167,14 @@ def register_device(payload: DeviceProofIn, db: Session = Depends(get_db)):
     challenge = _get_valid_challenge(db, payload.challenge_id, "register")
     if not verify_device_signature(challenge.public_key, _challenge_message(challenge), payload.signature):
         raise HTTPException(status_code=401, detail="Device proof is invalid")
+    recovery_key = new_recovery_key()
     user = User(
         username=challenge.username,
         username_normalized=challenge.username_normalized,
         # Legacy columns remain populated for compatibility with existing databases;
         # these random values are never accepted for authentication.
         password_hash=hash_secret(secrets.token_urlsafe(48)),
-        recovery_key_hash=hash_secret(new_recovery_key()),
+        recovery_key_hash=hash_secret(recovery_key),
     )
     db.add(user)
     try:
@@ -186,9 +187,6 @@ def register_device(payload: DeviceProofIn, db: Session = Depends(get_db)):
         db.rollback()
         raise HTTPException(status_code=409, detail="Username is already taken")
     db.refresh(user)
-    recovery_key = new_recovery_key()
-    user.recovery_key_hash = hash_secret(recovery_key)
-    db.commit()
     return {"user": {"id": user.id, "username": user.username},
             "access_token": create_access_token(user.id), "token_type": "bearer",
             "recovery_key": recovery_key,
@@ -215,11 +213,10 @@ def login_device(payload: DeviceProofIn, db: Session = Depends(get_db)):
 
 
 @app.post("/auth/recover-device")
-def recover_device(payload: DeviceProofIn, recovery_key: str = Query(min_length=12, max_length=128),
-                   db: Session = Depends(get_db)):
+def recover_device(payload: DeviceRecoverIn, db: Session = Depends(get_db)):
     challenge = _get_valid_challenge(db, payload.challenge_id, "recover")
     user = db.scalar(select(User).where(User.username_normalized == challenge.username_normalized))
-    if user is None or not verify_secret(recovery_key, user.recovery_key_hash):
+    if user is None or not verify_secret(payload.recovery_key, user.recovery_key_hash):
         raise HTTPException(status_code=401, detail="Invalid username or recovery key")
     if not verify_device_signature(challenge.public_key, _challenge_message(challenge), payload.signature):
         raise HTTPException(status_code=401, detail="Device proof is invalid")
