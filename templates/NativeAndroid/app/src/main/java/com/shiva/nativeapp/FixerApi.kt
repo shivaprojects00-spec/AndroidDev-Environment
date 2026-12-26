@@ -11,7 +11,9 @@ class FixerApiException(message:String,val statusCode:Int=0):Exception(message)
 object FixerApi {
  private fun call(base:String,path:String,method:String="GET",token:String?=null,body:JSONObject?=null):JSONObject {
   val clean=base.trim().trimEnd('/')
-  if(!clean.startsWith("https://")) throw FixerApiException("Server URL must start with https://")
+  val parsed=URL(clean)
+  val localHost=parsed.host=="127.0.0.1"||parsed.host=="localhost"
+  if(parsed.protocol!="https"&&!(parsed.protocol=="http"&&localHost)) throw FixerApiException("Use HTTPS, or HTTP only for localhost testing")
   val c=URL(clean+path).openConnection() as HttpURLConnection
   try {
    c.requestMethod=method;c.connectTimeout=15000;c.readTimeout=15000
