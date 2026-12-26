@@ -6,7 +6,7 @@ import java.net.URL
 import java.util.UUID
 data class FixerPeer(val id:String,val username:String)
 data class FixerConversation(val id:String,val peer:String,val lastMessage:String,val peerId:String="")
-data class FixerMessage(val id:String,val senderId:String,val body:String,val deleted:Boolean,val deliveredAt:String?,val readAt:String?,val pending:Boolean=false)
+data class FixerMessage(val id:String,val senderId:String,val body:String,val deleted:Boolean,val deliveredAt:String?,val readAt:String?,val pending:Boolean=false,val failureReason:String?=null)
 class FixerApiException(message:String,val statusCode:Int=0):Exception(message)
 object FixerApi {
  private fun call(base:String,path:String,method:String="GET",token:String?=null,body:JSONObject?=null):JSONObject {
