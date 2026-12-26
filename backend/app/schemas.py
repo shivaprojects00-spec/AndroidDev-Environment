@@ -51,3 +51,13 @@ class MessageEditIn(BaseModel):
         if not value.strip():
             raise ValueError("Message cannot be empty")
         return value
+
+
+class DeviceChallengeIn(BaseModel):
+    username: str = Field(min_length=3, max_length=24, pattern=r"^[A-Za-z0-9_]+$")
+    public_key: str = Field(min_length=80, max_length=2048)
+
+
+class DeviceProofIn(BaseModel):
+    challenge_id: str = Field(min_length=36, max_length=36)
+    signature: str = Field(min_length=40, max_length=256)
