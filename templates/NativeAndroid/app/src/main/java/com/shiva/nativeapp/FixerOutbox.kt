@@ -1,0 +1,72 @@
+package com.shiva.nativeapp
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import java.util.UUID
+
+data class FixerPendingMessage(
+    val clientMessageId: String,
+    val conversationId: String,
+    val body: String,
+    val createdAt: Long
+)
+
+class FixerOutbox(context: Context) : SQLiteOpenHelper(
+    context.applicationContext,
+    "fixer_outbox.db",
+    null,
+    1
+) {
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE pending_messages (" +
+                "client_message_id TEXT PRIMARY KEY, " +
+                "conversation_id TEXT NOT NULL, " +
+                "body TEXT NOT NULL, " +
+                "created_at INTEGER NOT NULL)"
+        )
+        db.execSQL("CREATE INDEX ix_pending_conversation ON pending_messages(conversation_id, created_at)")
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+
+    fun enqueue(conversationId: String, body: String, clientMessageId: String = UUID.randomUUID().toString().replace("-", "")): String {
+        val values = ContentValues().apply {
+            put("client_message_id", clientMessageId)
+            put("conversation_id", conversationId)
+            put("body", body)
+            put("created_at", System.currentTimeMillis())
+        }
+        writableDatabase.insertWithOnConflict("pending_messages", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+        return clientMessageId
+    }
+
+    fun pending(conversationId: String? = null): List<FixerPendingMessage> {
+        val db = readableDatabase
+        val cursor = if (conversationId == null) {
+            db.query("pending_messages", null, null, null, null, null, "created_at ASC")
+        } else {
+            db.query("pending_messages", null, "conversation_id = ?", arrayOf(conversationId), null, null, "created_at ASC")
+        }
+        return cursor.use {
+            buildList {
+                while (it.moveToNext()) {
+                    add(
+                        FixerPendingMessage(
+                            it.getString(it.getColumnIndexOrThrow("client_message_id")),
+                            it.getString(it.getColumnIndexOrThrow("conversation_id")),
+                            it.getString(it.getColumnIndexOrThrow("body")),
+                            it.getLong(it.getColumnIndexOrThrow("created_at"))
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun remove(clientMessageId: String) {
+        writableDatabase.delete("pending_messages", "client_message_id = ?", arrayOf(clientMessageId))
+    }
+}
