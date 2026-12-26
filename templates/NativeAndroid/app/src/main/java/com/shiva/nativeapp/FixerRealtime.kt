@@ -35,8 +35,12 @@ class FixerRealtime {
     private fun connect() {
         val session = currentSession ?: return
         if (stopped) return
-        val wsUrl = session.baseUrl.trimEnd('/')
-            .replaceFirst("https://", "wss://") + "/ws"
+        val base = session.baseUrl.trimEnd('/')
+        val wsUrl = when {
+            base.startsWith("https://") -> base.replaceFirst("https://", "wss://") + "/ws"
+            base.startsWith("http://127.0.0.1") || base.startsWith("http://localhost") -> base.replaceFirst("http://", "ws://") + "/ws"
+            else -> return
+        }
         val request = Request.Builder()
             .url(wsUrl)
             .header("Authorization", "Bearer " + session.token)
