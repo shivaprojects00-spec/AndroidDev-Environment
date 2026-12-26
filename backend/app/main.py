@@ -232,7 +232,7 @@ def login_device(payload: DeviceProofIn, db: Session = Depends(get_db)):
 
 
 @app.post("/auth/recover-device")
-def recover_device(payload: DeviceRecoverIn, db: Session = Depends(get_db)):
+async def recover_device(payload: DeviceRecoverIn, db: Session = Depends(get_db)):
     challenge = _get_valid_challenge(db, payload.challenge_id, "recover")
     user = db.scalar(select(User).where(User.username_normalized == challenge.username_normalized))
     if user is None or not verify_secret(payload.recovery_key, user.recovery_key_hash):
@@ -250,6 +250,7 @@ def recover_device(payload: DeviceRecoverIn, db: Session = Depends(get_db)):
     user.recovery_key_hash = hash_secret(new_key)
     db.delete(challenge)
     db.commit()
+    await connections.send_user(user.id, {"type": "session.expired"})
     return {"status": "device_recovered", "recovery_key": new_key,
             "recovery_key_notice": "Old devices were revoked. Save this new recovery key.",
             "access_token": create_access_token(user.id, device_fingerprint(challenge.public_key)), "token_type": "bearer",
