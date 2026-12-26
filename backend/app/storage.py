@@ -118,3 +118,43 @@ def shard_id_from_message_id(message_id: str) -> str | None:
         return prefix
     # Compatibility for pre-sharding message IDs from the original single database.
     return "s0" if "s0" in _ENGINES else None
+
+
+def get_shard_storage_stats() -> dict[str, dict]:
+    """Return per-shard health and logical database size without copying records."""
+    limit = int(os.getenv("FIXER_MESSAGE_SHARD_LIMIT_BYTES", "900000000"))
+    stats: dict[str, dict] = {}
+    for shard_id, configured_engine in _ENGINES.items():
+        try:
+            with configured_engine.connect() as connection:
+                connection.execute(text("SELECT 1"))
+                if configured_engine.dialect.name == "postgresql":
+                    size = int(connection.execute(text("SELECT pg_database_size(current_database())")).scalar() or 0)
+                elif configured_engine.dialect.name == "sqlite":
+                    page_count = int(connection.execute(text("PRAGMA page_count")).scalar() or 0)
+                    page_size = int(connection.execute(text("PRAGMA page_size")).scalar() or 0)
+                    size = page_count * page_size
+                else:
+                    size = 0
+            stats[shard_id] = {
+                "available": True,
+                "storage_bytes": size,
+                "limit_bytes": limit,
+                "accepting_new_conversations": size < int(limit * 0.85),
+            }
+        except Exception:
+            stats[shard_id] = {
+                "available": False,
+                "storage_bytes": None,
+                "limit_bytes": limit,
+                "accepting_new_conversations": False,
+            }
+    return stats
+
+
+def get_available_shard_ids() -> list[str]:
+    """Only allocate new conversations to healthy shards below the 85% threshold."""
+    return [
+        shard_id for shard_id, values in get_shard_storage_stats().items()
+        if values["available"] and values["accepting_new_conversations"]
+    ]
