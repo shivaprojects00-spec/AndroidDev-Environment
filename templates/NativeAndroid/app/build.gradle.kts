@@ -66,7 +66,8 @@ val copyFixerApkToDownloads by tasks.registering {
         if (!source.exists()) throw GradleException("Debug APK was not created.")
         val downloads = File("/storage/emulated/0/Download")
         if (!downloads.exists() && !downloads.mkdirs()) {
-            throw GradleException("Cannot access Android Downloads.")
+            println("Android Downloads folder is unavailable; APK remains in Gradle outputs.")
+            return
         }
         source.copyTo(File(downloads, "FIXER.apk"), overwrite = true)
         println("APK copied to /storage/emulated/0/Download/FIXER.apk")
