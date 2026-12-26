@@ -1,0 +1,37 @@
+package com.shiva.nativeapp
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.UUID
+data class FixerPeer(val id:String,val username:String)
+data class FixerConversation(val id:String,val peer:String,val lastMessage:String)
+data class FixerMessage(val id:String,val senderId:String,val body:String,val deleted:Boolean)
+class FixerApiException(message:String,val statusCode:Int=0):Exception(message)
+object FixerApi {
+ private fun call(base:String,path:String,method:String="GET",token:String?=null,body:JSONObject?=null):JSONObject {
+  val clean=base.trim().trimEnd('/')
+  if(!clean.startsWith("https://")) throw FixerApiException("Server URL must start with https://")
+  val c=URL(clean+path).openConnection() as HttpURLConnection
+  try {
+   c.requestMethod=method;c.connectTimeout=15000;c.readTimeout=15000
+   c.setRequestProperty("Accept","application/json")
+   if(token!=null)c.setRequestProperty("Authorization","Bearer "+token)
+   if(body!=null){c.doOutput=true;c.setRequestProperty("Content-Type","application/json; charset=utf-8");c.outputStream.use{it.write(body.toString().toByteArray(Charsets.UTF_8))}}
+   val status=c.responseCode
+   val text=(if(status in 200..299)c.inputStream else c.errorStream)?.bufferedReader()?.use{it.readText()}.orEmpty()
+   val json=if(text.isBlank())JSONObject() else JSONObject(text)
+   if(status !in 200..299)throw FixerApiException(json.optString("detail").ifBlank{"Request failed ("+status+")"},status)
+   return json
+  } catch(e:FixerApiException){throw e}catch(e:Exception){throw FixerApiException(e.message?:"Unable to reach FIXER server")}finally{c.disconnect()}
+ }
+ fun register(b:String,u:String,p:String)=call(b,"/auth/register","POST",body=JSONObject().put("username",u).put("password",p))
+ fun login(b:String,u:String,p:String)=call(b,"/auth/login","POST",body=JSONObject().put("username",u).put("password",p))
+ fun recover(b:String,u:String,k:String,p:String)=call(b,"/auth/recover","POST",body=JSONObject().put("username",u).put("recovery_key",k).put("new_password",p))
+ fun search(b:String,t:String,q:String):List<FixerPeer>{val a=call(b,"/users/search?q="+java.net.URLEncoder.encode(q,"UTF-8"),token=t).optJSONArray("users")?:JSONArray();return (0 until a.length()).map{val x=a.getJSONObject(it);FixerPeer(x.getString("id"),x.getString("username"))}}
+ fun openConversation(b:String,t:String,u:String)=call(b,"/conversations","POST",t,JSONObject().put("username",u)).getString("conversation_id")
+ fun conversations(b:String,t:String):List<FixerConversation>{val a=call(b,"/conversations",token=t).optJSONArray("conversations")?:JSONArray();return (0 until a.length()).map{val x=a.getJSONObject(it);val p=x.optJSONArray("participants")?:JSONArray();FixerConversation(x.getString("conversation_id"),if(p.length()>0)p.getJSONObject(0).optString("username") else "Conversation",x.optJSONObject("last_message")?.optString("body").orEmpty())}}
+ fun messages(b:String,t:String,id:String):List<FixerMessage>{val a=call(b,"/conversations/"+id+"/messages",token=t).optJSONArray("messages")?:JSONArray();return (0 until a.length()).map{val x=a.getJSONObject(it);FixerMessage(x.getString("id"),x.getString("sender_user_id"),x.optString("body"),x.optBoolean("deleted"))}}
+ fun send(b:String,t:String,id:String,body:String)=call(b,"/conversations/"+id+"/messages","POST",t,JSONObject().put("client_message_id",UUID.randomUUID().toString().replace("-","")).put("body",body)).getJSONObject("message").let{FixerMessage(it.getString("id"),it.getString("sender_user_id"),it.optString("body"),it.optBoolean("deleted"))}
+ fun markRead(b:String,t:String,id:String){call(b,"/messages/"+id+"/read","POST",t)}
+}
