@@ -11,6 +11,11 @@ if ! command -v java >/dev/null 2>&1 || ! command -v javac >/dev/null 2>&1; then
   echo "JDK 21 is required. Install the Termux openjdk-21 package first."
   exit 1
 fi
+JAVA_MAJOR="$(javac -version 2>&1 | awk '{print $2}' | cut -d. -f1)"
+if [ "$JAVA_MAJOR" -lt 21 ]; then
+  echo "JDK 21 is required; found Java $JAVA_MAJOR."
+  exit 1
+fi
 
 if [ ! -f "$SDK_DIR/platforms/android-34/android.jar" ]; then
   echo "Android SDK platform 34 is missing: $SDK_DIR/platforms/android-34"
