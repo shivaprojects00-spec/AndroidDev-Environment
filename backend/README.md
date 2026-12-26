@@ -8,7 +8,8 @@ FastAPI service for FIXER accounts and one-to-one messaging.
 - `WS /ws` — authenticated live event stream (send the bearer token in the Authorization header).
 - `POST /auth/challenge/{register|login|recover}` — short-lived, single-use challenge bound to a username and P-256 device public key.
 - `POST /auth/register-device` and `/auth/login-device` — verify ECDSA proof from a non-exportable Android Keystore key and issue a bearer session.
-- `POST /auth/recover-device` — rotate the device credential using the one-time recovery key; all previously registered devices are revoked.
+- `POST /auth/recover-device` — rotate the device credential using the one-time recovery key; all previously registered devices and their sessions are revoked.
+- `PUT/DELETE /devices/push-token` — register or clear the current device's FCM token.
 - Legacy password registration/login/recovery routes return HTTP 410 and cannot be used to claim an account.
 - `GET /users/search?q=...` — authenticated username search.
 - `POST /conversations` — create or reuse a one-to-one conversation.
@@ -48,7 +49,9 @@ python -m pytest -q
 - The Android client opens an authenticated WebSocket and reconnects after a dropped connection.
 - The Android app stores outgoing messages in an encrypted local outbox and retries them when network connectivity returns. A remote message cannot travel between distant users while there is no internet or physical relay path.
 - WebSocket fan-out currently runs in one API process; multi-instance deployments need shared pub/sub.
-- Background push notifications, end-to-end encryption, rate limiting, account deletion and reviewed database migrations remain to be implemented and tested.
+- Background notifications use Firebase Cloud Messaging when a Firebase project and service-account credentials are configured. Set `FIXER_FIREBASE_PROJECT_ID` and `FIXER_FIREBASE_SERVICE_ACCOUNT_JSON` on the backend; pass `FIXER_FIREBASE_API_KEY`, `FIXER_FIREBASE_APP_ID`, `FIXER_FIREBASE_PROJECT_ID`, and `FIXER_FIREBASE_SENDER_ID` as build environment variables for Android. These Firebase credentials are not committed to this repository. Without configuration, foreground WebSocket and outbox behavior still work, but push is unavailable.
+- FCM requires Google Play services and internet access on the recipient device. It cannot wake a device with no network connection; a queued message is delivered after connectivity returns.
+- End-to-end encryption, account deletion, shared pub/sub for multiple API instances, and a full versioned migration framework remain to be implemented and tested.
 - Startup creates tables for MVP convenience; production must use versioned migrations and a backup/restore drill.
 - Recovery keys are returned once and stored only as Argon2 hashes. Device public keys are stored with SHA-256 fingerprints; private signing keys remain in Android Keystore.
 - No SMS fallback or guaranteed background push notification is implemented. Messages queued on a sender's phone are uploaded when that phone reconnects; recipient delivery requires a reachable server and then the recipient app to reconnect unless push notifications are added.
