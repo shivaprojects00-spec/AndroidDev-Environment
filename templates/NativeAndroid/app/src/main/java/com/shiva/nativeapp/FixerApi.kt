@@ -43,6 +43,8 @@ object FixerApi {
  fun registerDevice(b:String,u:String)=deviceAuth(b,u,"register")
  fun loginDevice(b:String,u:String)=deviceAuth(b,u,"login")
  fun recoverDevice(b:String,u:String,key:String)=deviceAuth(b,u,"recover",key)
+ fun savePushToken(b:String,t:String,pushToken:String){call(b,"/devices/push-token","PUT",t,JSONObject().put("token",pushToken))}
+ fun clearPushToken(b:String,t:String){call(b,"/devices/push-token","DELETE",t)}
  fun search(b:String,t:String,q:String):List<FixerPeer>{val a=call(b,"/users/search?q="+java.net.URLEncoder.encode(q,"UTF-8"),token=t).optJSONArray("users")?:JSONArray();return (0 until a.length()).map{val x=a.getJSONObject(it);FixerPeer(x.getString("id"),x.getString("username"))}}
  fun openConversation(b:String,t:String,u:String)=call(b,"/conversations","POST",t,JSONObject().put("username",u)).getString("conversation_id")
  fun conversations(b:String,t:String):List<FixerConversation>{val a=call(b,"/conversations",token=t).optJSONArray("conversations")?:JSONArray();return (0 until a.length()).map{val x=a.getJSONObject(it);val p=x.optJSONArray("participants")?:JSONArray();FixerConversation(x.getString("conversation_id"),if(p.length()>0)p.getJSONObject(0).optString("username") else "Conversation",x.optJSONObject("last_message")?.optString("body").orEmpty(),if(p.length()>0)p.getJSONObject(0).optString("id") else "")}}
