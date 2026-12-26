@@ -1,0 +1,71 @@
+import os
+import tempfile
+
+DB_FILE = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
+DB_FILE.close()
+os.environ["DATABASE_URL"] = "sqlite:///" + DB_FILE.name
+os.environ["FIXER_JWT_SECRET"] = "test-secret-that-is-long-enough-for-tests"
+
+from fastapi.testclient import TestClient
+from app.main import app
+from app.database import Base, engine
+
+Base.metadata.drop_all(bind=engine)
+Base.metadata.create_all(bind=engine)
+client = TestClient(app)
+
+
+def register(username: str):
+    response = client.post("/auth/register", json={"username": username, "password": "correct-horse-battery"})
+    assert response.status_code == 201, response.text
+    data = response.json()
+    return data, {"Authorization": "Bearer " + data["access_token"]}
+
+
+def test_health():
+    assert client.get("/health").json()["service"] == "fixer-api"
+
+
+def test_register_casefold_login_and_recovery():
+    first, headers = register("Shiva")
+    assert first["recovery_key"].startswith("FIXER-")
+    duplicate = client.post("/auth/register", json={"username": "SHIVA", "password": "correct-horse-battery"})
+    assert duplicate.status_code == 409
+    assert client.post("/auth/login", json={"username": "shiva", "password": "wrong-password"}).status_code == 401
+    assert client.post("/auth/login", json={"username": "shiva", "password": "correct-horse-battery"}).status_code == 200
+    recovery = client.post("/auth/recover", json={"username": "shiva", "recovery_key": first["recovery_key"], "new_password": "new-password-12345"})
+    assert recovery.status_code == 200
+    assert client.post("/auth/login", json={"username": "shiva", "password": "new-password-12345"}).status_code == 200
+    assert client.get("/users/search?q=sh", headers=headers).status_code == 200
+
+
+def test_conversation_message_idempotency_and_membership_privacy():
+    _, alice = register("Alice")
+    _, bob = register("Bob")
+    _, eve = register("Eve")
+    created = client.post("/conversations", json={"username": "Bob"}, headers=alice)
+    assert created.status_code == 201
+    conversation_id = created.json()["conversation_id"]
+    body = {"client_message_id": "device-message-0001", "body": "Hello Bob"}
+    sent = client.post(f"/conversations/{conversation_id}/messages", json=body, headers=alice)
+    assert sent.status_code == 201 and sent.json()["duplicate"] is False
+    retry = client.post(f"/conversations/{conversation_id}/messages", json=body, headers=alice)
+    assert retry.status_code == 201 and retry.json()["duplicate"] is True
+    history = client.get(f"/conversations/{conversation_id}/messages", headers=bob)
+    assert history.status_code == 200 and history.json()["messages"][0]["body"] == "Hello Bob"
+    assert client.get(f"/conversations/{conversation_id}/messages", headers=eve).status_code == 404
+
+
+def test_block_report_and_blocked_messaging():
+    _, carol = register("Carol")
+    david, _ = register("David")
+    user_id = david["user"]["id"]
+    assert client.post(f"/users/{user_id}/block", headers=carol).status_code == 200
+    assert client.post("/conversations", json={"username": "David"}, headers=carol).status_code == 403
+    assert client.post(f"/users/{user_id}/report", json={"reason": "Spam messages"}, headers=carol).status_code == 201
+    assert client.delete(f"/users/{user_id}/block", headers=carol).status_code == 200
+
+
+def test_auth_required_and_invalid_payloads():
+    assert client.get("/conversations").status_code == 401
+    assert client.post("/auth/register", json={"username": "ab", "password": "short"}).status_code == 422
