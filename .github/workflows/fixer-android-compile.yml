@@ -12,6 +12,10 @@ on:
       - 'templates/NativeAndroid/**'
       - '.github/workflows/fixer-android-compile.yml'
 
+concurrency:
+  group: fixer-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   compile:
     runs-on: ubuntu-latest
