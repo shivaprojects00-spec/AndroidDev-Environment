@@ -346,6 +346,11 @@ def create_conversation(payload: ConversationCreateIn, me: User = Depends(curren
     conversation = Conversation(is_group=False)
     db.add(conversation)
     db.flush()
+    available_shards = [shard for shard, ok in check_message_shards().items() if ok]
+    if not available_shards:
+        db.rollback()
+        raise HTTPException(status_code=503, detail="Message storage is temporarily unavailable")
+    conversation.storage_shard = select_shard_id(conversation.id, available_shards)
     db.add_all([ConversationMember(conversation_id=conversation.id, user_id=me.id),
                 ConversationMember(conversation_id=conversation.id, user_id=other.id)])
     db.commit()
@@ -358,13 +363,22 @@ def list_conversations(me: User = Depends(current_user), db: Session = Depends(g
     results = []
     for membership in memberships:
         conversation = db.get(Conversation, membership.conversation_id)
+        if conversation is None:
+            continue
         peers = db.scalars(select(User).join(ConversationMember, ConversationMember.user_id == User.id)
             .where(ConversationMember.conversation_id == conversation.id, User.id != me.id)).all()
-        latest = db.scalar(select(Message).where(Message.conversation_id == conversation.id)
-            .order_by(Message.created_at.desc()).limit(1))
+        latest = None
+        storage_available = True
+        try:
+            with shard_session(conversation.storage_shard) as shard_db:
+                latest = shard_db.scalar(select(Message).where(Message.conversation_id == conversation.id)
+                    .order_by(Message.created_at.desc()).limit(1))
+        except Exception:
+            storage_available = False
         results.append({"conversation_id": conversation.id,
             "participants": [{"id": u.id, "username": u.username} for u in peers],
-            "last_message": None if latest is None else serialize_message(latest)})
+            "last_message": None if latest is None else serialize_message(latest),
+            "storage_available": storage_available})
     return {"conversations": results}
 
 
