@@ -15,24 +15,28 @@ FastAPI service for FIXER accounts and one-to-one messaging.
 - `POST /conversations/{id}/messages` — persist message with client-generated idempotency ID.
 - `GET /conversations/{id}/messages` — private message history.
 - `POST/DELETE /users/{id}/block` — block/unblock.
+- `GET /users/blocks` — list the signed-in user's blocked accounts.
 - `POST /users/{id}/report` — submit report.
+- `POST /messages/{id}/delivered` and `/read` — idempotent delivery/read receipts.
+- `PATCH/DELETE /messages/{id}` and `POST/DELETE /messages/{id}/reactions` — message controls exposed by the API.
 
 ## Local setup
 
 ```bash
 python -m venv .venv
 . .venv/bin/activate
-python -m pip install -r requirements.txt
+python -m pip install -r requirements-dev.txt
 uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
 On Termux, run `bash start-termux.sh` from the backend directory. API docs: `http://127.0.0.1:8000/docs`. For local Android testing on the same phone, use `http://127.0.0.1:8000` or `http://localhost:8000` in the app; the Android client permits cleartext HTTP only for loopback hosts. Remote deployments must use HTTPS.
 
-Default database is SQLite at `backend/fixer.db`. Local/Termux setup uses `requirements.txt` and SQLite. Hosted PostgreSQL deployments use `requirements-postgres.txt`, which adds the psycopg driver. Set `DATABASE_URL` (Neon connection URLs are supported) and a strong random `FIXER_JWT_SECRET` before deployment. The built-in development secret must never be used in production.
+Default database is SQLite at `backend/fixer.db`. Local/Termux setup uses `requirements.txt` and SQLite. Hosted PostgreSQL deployments use `requirements-postgres.txt`, which adds the psycopg driver. Tests use `requirements-dev.txt` locally or `requirements-test-postgres.txt` in CI. Set `DATABASE_URL` (Neon connection URLs are supported) and a strong random `FIXER_JWT_SECRET` before deployment. The built-in development secret must never be used in production.
 
 ## Tests
 
 ```bash
+python -m pip install -r requirements-dev.txt
 python -m pytest -q
 ```
 
