@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.database import Base, SessionLocal, engine, get_db
 from app.models import AuthChallenge, Conversation, ConversationMember, DeviceCredential, User, UserBlock, UserReport
 from app.shard_models import Message, MessageReaction
-from app.storage import check_message_shards, get_available_shard_ids, init_message_shards, new_message_id, select_shard_id, shard_id_from_message_id, shard_session
+from app.storage import check_message_shards, get_available_shard_ids, get_shard_storage_stats, init_message_shards, new_message_id, select_shard_id, shard_id_from_message_id, shard_session
 from app.schemas import ConversationCreateIn, DeviceChallengeIn, DeviceProofIn, DeviceRecoverIn, MessageCreateIn, PushTokenIn, MessageEditIn, ReactionIn, ReportIn
 from app.security import create_access_token, decode_access_claims, device_fingerprint, hash_secret, new_recovery_key, validate_device_public_key, verify_device_signature, verify_secret
 from app.push import send_fcm_notification
@@ -392,6 +392,11 @@ async def send_message(conversation_id: str, payload: MessageCreateIn, backgroun
         ConversationMember.conversation_id == conversation_id, ConversationMember.user_id != me.id)).all()
     if any(blocked_either_way(db, me.id, peer_id) for peer_id in peer_ids):
         raise HTTPException(status_code=403, detail="Messaging unavailable")
+    shard_capacity = get_shard_storage_stats().get(conversation.storage_shard)
+    if not shard_capacity or not shard_capacity["available"]:
+        raise HTTPException(status_code=503, detail="Message storage is temporarily unavailable; the app can retry safely")
+    if shard_capacity["storage_bytes"] >= int(shard_capacity["limit_bytes"] * 0.95):
+        raise HTTPException(status_code=507, detail="Message storage is near its configured limit; the app will keep the message queued for retry")
     try:
         with shard_session(conversation.storage_shard) as shard_db:
             existing = shard_db.scalar(select(Message).where(
