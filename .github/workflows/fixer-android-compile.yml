@@ -3,7 +3,7 @@ name: FIXER Android compile check
 on:
   push:
     branches:
-      - feature/fixer-backend-foundation
+      - main
     paths:
       - 'templates/NativeAndroid/**'
       - '.github/workflows/fixer-android-compile.yml'
