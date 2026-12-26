@@ -1,7 +1,7 @@
 """Non-replicating message sharding across independent PostgreSQL databases.
 
-Each conversation is assigned to exactly one shard and stays there. Adding shards
-only affects newly-created conversations; existing conversations never move.
+A conversation is pinned to one shard. New shards receive new conversations only;
+existing records are never copied or silently moved.
 """
 import hashlib
 import json
@@ -34,7 +34,7 @@ def _load_urls() -> dict[str, str]:
     try:
         value = json.loads(raw)
     except json.JSONDecodeError as exc:
-        raise RuntimeError("FIXER_MESSAGE_SHARDS must be a JSON object of shard IDs to PostgreSQL URLs") from exc
+        raise RuntimeError("FIXER_MESSAGE_SHARDS must be a JSON object mapping shard IDs to database URLs") from exc
     if not isinstance(value, dict) or not value:
         raise RuntimeError("FIXER_MESSAGE_SHARDS must be a non-empty JSON object")
     result: dict[str, str] = {}
@@ -51,11 +51,17 @@ _URLS = _load_urls()
 _ENGINES = {}
 _SESSIONS = {}
 _INITIALIZED: set[str] = set()
+
 for _shard_id, _url in _URLS.items():
     if _shard_id == "s0" and _url == DATABASE_URL:
         _engine = primary_engine
     else:
-        _options = {"pool_pre_ping": True, "pool_size": 2, "max_overflow": 1, "pool_recycle": 300}
+        _options = {
+            "pool_pre_ping": True,
+            "pool_size": 2,
+            "max_overflow": 1,
+            "pool_recycle": 300,
+        }
         if _url.startswith("sqlite"):
             _options["connect_args"] = {"check_same_thread": False}
         _engine = create_engine(_url, **_options)
@@ -71,132 +77,60 @@ def shard_session(shard_id: str):
     factory = _SESSIONS.get(shard_id)
     if factory is None:
         raise KeyError(f"Unknown FIXER message shard: {shard_id}")
+    # Initialize only the shard actually used; do not wake every serverless DB.
     if shard_id not in _INITIALIZED:
         ShardBase.metadata.create_all(bind=_ENGINES[shard_id])
         _INITIALIZED.add(shard_id)
     return factory()
 
 
-def shard_engine(shard_id: str):
-    engine = _ENGINES.get(shard_id)
-    if engine is None:
-        raise KeyError(f"Unknown FIXER message shard: {shard_id}")
-    return engine
-
-
 def init_message_shards() -> None:
-    for configured_engine in _ENGINES.values():
+    """Explicit setup helper for tests and one-time provisioning."""
+    for shard_id, configured_engine in _ENGINES.items():
         ShardBase.metadata.create_all(bind=configured_engine)
-
-
-def check_message_shards() -> dict[str, bool]:
-    """Return configured shard IDs without waking every serverless database."""
-    return {shard_id: True for shard_id in _ENGINES}
+        _INITIALIZED.add(shard_id)
 
 
 def get_shard_storage_stat(shard_id: str) -> dict:
     limit = int(os.getenv("FIXER_MESSAGE_SHARD_LIMIT_BYTES", "900000000"))
     configured_engine = _ENGINES.get(shard_id)
     if configured_engine is None:
-        return {"available": False, "storage_bytes": None, "limit_bytes": limit,
-                "accepting_new_conversations": False}
+        return {
+            "available": False,
+            "storage_bytes": None,
+            "limit_bytes": limit,
+            "accepting_new_conversations": False,
+        }
     try:
         with configured_engine.connect() as connection:
             connection.execute(text("SELECT 1"))
             if configured_engine.dialect.name == "postgresql":
-                size = int(connection.execute(text("SELECT pg_database_size(current_database())")).scalar() or 0)
+                size = int(connection.execute(
+                    text("SELECT pg_database_size(current_database())")
+                ).scalar() or 0)
             elif configured_engine.dialect.name == "sqlite":
                 page_count = int(connection.execute(text("PRAGMA page_count")).scalar() or 0)
                 page_size = int(connection.execute(text("PRAGMA page_size")).scalar() or 0)
                 size = page_count * page_size
             else:
                 size = 0
-        return {"available": True, "storage_bytes": size, "limit_bytes": limit,
-                "accepting_new_conversations": size < int(limit * 0.85)}
+        return {
+            "available": True,
+            "storage_bytes": size,
+            "limit_bytes": limit,
+            "accepting_new_conversations": size < int(limit * 0.85),
+        }
     except Exception:
-        return {"available": False, "storage_bytes": None, "limit_bytes": limit,
-                "accepting_new_conversations": False}
-
-
-def get_shard_storage_stats() -> dict[str, dict]:
-    return {shard_id: get_shard_storage_stat(shard_id) for shard_id in shard_ids()}
-
-
-def get_available_shard_ids() -> list[str]:
-    return [shard_id for shard_id, values in get_shard_storage_stats().items()
-            if values["available"] and values["accepting_new_conversations"]]
-
-
-def select_shard_id(conversation_id: str, candidates: list[str] | tuple[str, ...] | None = None) -> str:
-    available = tuple(candidates or shard_ids())
-    if not available:
-        raise RuntimeError("No FIXER message storage shards are configured")
-    digest = hashlib.sha256(conversation_id.encode("utf-8")).digest()
-    slot = int.from_bytes(digest[:8], "big") % len(available)
-    return available[slot]
-
-
-def new_message_id(shard_id: str) -> str:
-    if shard_id not in _ENGINES:
-        raise KeyError(f"Unknown FIXER message shard: {shard_id}")
-    return f"{shard_id}_{uuid4()}"
-
-
-def shard_id_from_message_id(message_id: str) -> str | None:
-    prefix, separator, _ = message_id.partition("_")
-    if separator and prefix in _ENGINES:
-        return prefix
-    # Compatibility for pre-sharding message IDs from the original single database.
-    return "s0" if "s0" in _ENGINES else None
-
-
-def get_shard_storage_stats() -> dict[str, dict]:
-    """Return per-shard health and logical database size without copying records."""
-    limit = int(os.getenv("FIXER_MESSAGE_SHARD_LIMIT_BYTES", "900000000"))
-    stats: dict[str, dict] = {}
-    for shard_id, configured_engine in _ENGINES.items():
-        try:
-            with configured_engine.connect() as connection:
-                connection.execute(text("SELECT 1"))
-                if configured_engine.dialect.name == "postgresql":
-                    size = int(connection.execute(text("SELECT pg_database_size(current_database())")).scalar() or 0)
-                elif configured_engine.dialect.name == "sqlite":
-                    page_count = int(connection.execute(text("PRAGMA page_count")).scalar() or 0)
-                    page_size = int(connection.execute(text("PRAGMA page_size")).scalar() or 0)
-                    size = page_count * page_size
-                else:
-                    size = 0
-            stats[shard_id] = {
-                "available": True,
-                "storage_bytes": size,
-                "limit_bytes": limit,
-                "accepting_new_conversations": size < int(limit * 0.85),
-            }
-        except Exception:
-            stats[shard_id] = {
-                "available": False,
-                "storage_bytes": None,
-                "limit_bytes": limit,
-                "accepting_new_conversations": False,
-            }
-    return stats
-
-
-def get_available_shard_ids() -> list[str]:
-    """Only allocate new conversations to healthy shards below the 85% threshold."""
-    return [
-        shard_id for shard_id, values in get_shard_storage_stats().items()
-        if values["available"] and values["accepting_new_conversations"]
-    ]
-
+        return {
+            "available": False,
+            "storage_bytes": None,
+            "limit_bytes": limit,
+            "accepting_new_conversations": False,
+        }
 
 
 def choose_shard_for_new_conversation(conversation_id: str) -> str | None:
-    """Rendezvous-hash allocation with lazy health/capacity checks.
-
-    Only probes candidates until one is usable, avoiding waking every Neon project
-    for each new conversation.
-    """
+    """Rendezvous-hash allocation; probe only until one healthy shard is found."""
     ranked = sorted(
         shard_ids(),
         key=lambda shard_id: hashlib.sha256(
@@ -209,3 +143,26 @@ def choose_shard_for_new_conversation(conversation_id: str) -> str | None:
         if stat["available"] and stat["accepting_new_conversations"]:
             return shard_id
     return None
+
+
+def select_shard_id(conversation_id: str, candidates=None) -> str:
+    """Deterministic routing helper used by tests and maintenance tools."""
+    available = tuple(candidates or shard_ids())
+    if not available:
+        raise RuntimeError("No FIXER message storage shards are configured")
+    digest = hashlib.sha256(conversation_id.encode("utf-8")).digest()
+    return available[int.from_bytes(digest[:8], "big") % len(available)]
+
+
+def new_message_id(shard_id: str) -> str:
+    if shard_id not in _ENGINES:
+        raise KeyError(f"Unknown FIXER message shard: {shard_id}")
+    return f"{shard_id}_{uuid4()}"
+
+
+def shard_id_from_message_id(message_id: str) -> str | None:
+    prefix, separator, _ = message_id.partition("_")
+    if separator and prefix in _ENGINES:
+        return prefix
+    # Compatibility with old unprefixed IDs in the original single-database layout.
+    return "s0" if "s0" in _ENGINES else None
