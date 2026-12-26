@@ -12,7 +12,7 @@ Use a separate Neon PostgreSQL project for FIXER.
 4. The connection URL may begin with `postgresql://` or `postgres://`. The backend normalizes either form to SQLAlchemy's psycopg 3 driver.
 5. Keep SSL enabled in the connection string (Neon supplies `sslmode=require`).
 
-Neon's published Free allowance currently includes 100 compute-hours per project per month, 1 GB of PostgreSQL storage, and 5 GB of public network transfer. Compute scales to zero after five minutes of inactivity. The data remains stored when a monthly compute or transfer allowance is exhausted, but compute can be suspended until the next monthly period.
+Neon's Free plan currently includes 100 CU-hours per project per month, 1 GB of PostgreSQL storage per project, and 5 GB of public network transfer per project per month. Free compute scales to zero after five minutes of inactivity. If compute or transfer allowances are exhausted, database compute can be suspended until the next monthly period; stored data is not automatically deleted. These are usage caps, not an uptime guarantee. Check the live limits before creating the project: https://neon.com/docs/introduction/plans.
 
 ## API service
 
@@ -32,7 +32,7 @@ The Blueprint plan has been created but not approved. No FIXER Render service or
 
 ## Free-hosting limits
 
-Render Free web services can spin down after 15 minutes without inbound traffic; the next connection can take about a minute to wake the service. Their local filesystem is ephemeral, so SQLite must not be used for hosted user data. Render Free Postgres expires after 30 days, which is why this setup uses a separate Neon database instead.
+Render Free web services spin down after 15 minutes without inbound HTTP or WebSocket traffic; the next request or new WebSocket connection can take about a minute to wake the service. Their local filesystem is ephemeral, so SQLite must not be used for hosted user data. Render Free Postgres expires 30 days after creation, which is why this setup uses a separate Neon database instead. See https://render.com/docs/free.
 
 Free hosting is suitable for a prototype/demo, not a production availability guarantee. Monitor Neon compute and network allowances and export important data periodically.
 
