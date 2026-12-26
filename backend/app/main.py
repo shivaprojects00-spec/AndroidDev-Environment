@@ -610,33 +610,51 @@ def delete_message(message_id: str, me: User = Depends(current_user), db: Sessio
 
 @app.post("/messages/{message_id}/reactions")
 def add_reaction(message_id: str, payload: ReactionIn, me: User = Depends(current_user), db: Session = Depends(get_db)):
-    message = db.get(Message, message_id)
-    if message is None or message.deleted_at is not None:
+    shard_id = shard_id_from_message_id(message_id)
+    if shard_id is None:
         raise HTTPException(status_code=404, detail="Message not found")
-    member_or_404(db, message.conversation_id, me.id)
-    exists = db.scalar(select(MessageReaction.id).where(
-        MessageReaction.message_id == message_id, MessageReaction.user_id == me.id,
-        MessageReaction.emoji == payload.emoji))
-    if not exists:
-        db.add(MessageReaction(message_id=message_id, user_id=me.id, emoji=payload.emoji))
-        db.commit()
-    return {"status": "reacted", "emoji": payload.emoji}
+    try:
+        with shard_session(shard_id) as shard_db:
+            message = shard_db.get(Message, message_id)
+            if message is None or message.deleted_at is not None:
+                raise HTTPException(status_code=404, detail="Message not found")
+            member_or_404(db, message.conversation_id, me.id)
+            exists = shard_db.scalar(select(MessageReaction.id).where(
+                MessageReaction.message_id == message_id, MessageReaction.user_id == me.id,
+                MessageReaction.emoji == payload.emoji))
+            if not exists:
+                shard_db.add(MessageReaction(message_id=message_id, user_id=me.id, emoji=payload.emoji))
+                shard_db.commit()
+            return {"status": "reacted", "emoji": payload.emoji}
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=503, detail="Message storage is temporarily unavailable")
 
 
 @app.delete("/messages/{message_id}/reactions")
 def remove_reaction(message_id: str, emoji: str = Query(min_length=1, max_length=16),
                     me: User = Depends(current_user), db: Session = Depends(get_db)):
-    message = db.get(Message, message_id)
-    if message is None:
+    shard_id = shard_id_from_message_id(message_id)
+    if shard_id is None:
         raise HTTPException(status_code=404, detail="Message not found")
-    member_or_404(db, message.conversation_id, me.id)
-    reaction = db.scalar(select(MessageReaction).where(
-        MessageReaction.message_id == message_id, MessageReaction.user_id == me.id,
-        MessageReaction.emoji == emoji))
-    if reaction:
-        db.delete(reaction)
-        db.commit()
-    return {"status": "reaction_removed"}
+    try:
+        with shard_session(shard_id) as shard_db:
+            message = shard_db.get(Message, message_id)
+            if message is None:
+                raise HTTPException(status_code=404, detail="Message not found")
+            member_or_404(db, message.conversation_id, me.id)
+            reaction = shard_db.scalar(select(MessageReaction).where(
+                MessageReaction.message_id == message_id, MessageReaction.user_id == me.id,
+                MessageReaction.emoji == emoji))
+            if reaction:
+                shard_db.delete(reaction)
+                shard_db.commit()
+            return {"status": "reaction_removed"}
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=503, detail="Message storage is temporarily unavailable")
 
 
 @app.websocket("/ws")
