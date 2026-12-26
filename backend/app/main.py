@@ -9,7 +9,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.database import Base, SessionLocal, engine, get_db
-from app.models import AuthChallenge, Conversation, ConversationMember, DeviceCredential, Message, MessageReaction, User, UserBlock, UserReport
+from app.models import AuthChallenge, Conversation, ConversationMember, DeviceCredential, User, UserBlock, UserReport
+from app.shard_models import Message, MessageReaction
+from app.storage import check_message_shards, get_available_shard_ids, init_message_shards, new_message_id, select_shard_id, shard_id_from_message_id, shard_session
 from app.schemas import ConversationCreateIn, DeviceChallengeIn, DeviceProofIn, DeviceRecoverIn, MessageCreateIn, PushTokenIn, MessageEditIn, ReactionIn, ReportIn
 from app.security import create_access_token, decode_access_claims, device_fingerprint, hash_secret, new_recovery_key, validate_device_public_key, verify_device_signature, verify_secret
 from app.push import send_fcm_notification
@@ -20,11 +22,18 @@ async def lifespan(_app: FastAPI):
     Base.metadata.create_all(bind=engine)
     # Additive compatibility migration for databases created before push-token support.
     inspector = inspect(engine)
-    if "device_credentials" in inspector.get_table_names():
+    tables = set(inspector.get_table_names())
+    if "device_credentials" in tables:
         columns = {column["name"] for column in inspector.get_columns("device_credentials")}
         if "push_token" not in columns:
             with engine.begin() as connection:
                 connection.execute(text("ALTER TABLE device_credentials ADD COLUMN push_token VARCHAR(512)"))
+    if "conversations" in tables:
+        columns = {column["name"] for column in inspector.get_columns("conversations")}
+        if "storage_shard" not in columns:
+            with engine.begin() as connection:
+                connection.execute(text("ALTER TABLE conversations ADD COLUMN storage_shard VARCHAR(16) NOT NULL DEFAULT 's0'"))
+    init_message_shards()
     yield
 
 
@@ -116,8 +125,14 @@ def health(db: Session = Depends(get_db)):
     try:
         db.execute(text("SELECT 1"))
     except Exception:
-        raise HTTPException(status_code=503, detail="Database unavailable")
-    return {"status": "ok", "service": "fixer-api", "stage": "mvp"}
+        raise HTTPException(status_code=503, detail="Primary metadata database unavailable")
+    shard_status = check_message_shards()
+    return {
+        "status": "ok" if all(shard_status.values()) else "degraded",
+        "service": "fixer-api",
+        "storage": {"primary": "ok", "message_shards": shard_status},
+        "retention_days": 20,
+    }
 
 
 
