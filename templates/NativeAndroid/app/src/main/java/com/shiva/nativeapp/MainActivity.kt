@@ -31,6 +31,7 @@ import kotlinx.coroutines.withContext
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberUpdatedState
 import org.json.JSONObject
+import java.util.UUID
 private val Purple=Color(0xFF6845E8);private val Page=Color(0xFFF8F8FC);private val Ink=Color(0xFF17172A);private val Muted=Color(0xFF85859A)
 class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);setContent{FixerApp()}}}
 @Composable private fun FixerApp(){
@@ -45,11 +46,27 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
  val latestActive by rememberUpdatedState(active)
  suspend fun task(block:suspend()->Unit){busy=true;error="";try{block()}catch(e:Exception){error=e.message?:"Something went wrong"}finally{busy=false}}
  suspend fun refreshInbox(s:FixerSession){inbox=withContext(Dispatchers.IO){FixerApi.conversations(s.baseUrl,s.token)}}
- suspend fun refreshMessages(s:FixerSession,c:FixerConversation){messages=withContext(Dispatchers.IO){FixerApi.messages(s.baseUrl,s.token,c.id)};withContext(Dispatchers.IO){messages.filter{it.senderId!=myId}.forEach{runCatching{FixerApi.markRead(s.baseUrl,s.token,it.id)}}}}
+ suspend fun refreshMessages(s:FixerSession,c:FixerConversation){
+  val serverMessages=withContext(Dispatchers.IO){FixerApi.messages(s.baseUrl,s.token,c.id)}
+  val queued=withContext(Dispatchers.IO){FixerOutbox(ctx).use{it.pending(s.userId,c.id)}}
+  messages=serverMessages+queued.map{FixerMessage("local:"+it.clientMessageId,s.userId,it.body,false,null,null,true)}
+  withContext(Dispatchers.IO){serverMessages.filter{it.senderId!=s.userId}.forEach{runCatching{FixerApi.markRead(s.baseUrl,s.token,it.id)}}}
+ }
  LaunchedEffect(session?.token){session?.let{s->runCatching{refreshInbox(s)}.onFailure{error=it.message?:"Unable to load inbox"}}}
+ LaunchedEffect(session?.token, active?.id) {
+  val currentSession=session
+  val opened=active
+  if(currentSession!=null && opened!=null){
+   while(true){
+    delay(5000)
+    runCatching{refreshMessages(currentSession,opened);refreshInbox(currentSession)}
+   }
+  }
+ }
  DisposableEffect(session?.token) {
   val current = session
   if (current != null) {
+   FixerOutboxScheduler.enqueue(ctx)
    realtime.start(current) { raw ->
     runCatching {
      val event = JSONObject(raw)
@@ -238,6 +255,7 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
          if (message.senderId == myId) {
           Text(
            when {
+            message.pending -> "Waiting for internet"
             message.readAt != null -> "Read"
             message.deliveredAt != null -> "Delivered"
             else -> "Sent"
@@ -275,11 +293,24 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
        if (body.isNotEmpty()) {
         scope.launch {
          task {
+          val current=session!!
+          val conversation=active!!
+          val clientId=UUID.randomUUID().toString().replace("-","")
           withContext(Dispatchers.IO) {
-           FixerApi.send(session!!.baseUrl, session!!.token, active!!.id, body)
+           FixerOutbox(ctx).use { it.enqueue(current.userId,conversation.id,body,clientId) }
           }
-          refreshMessages(session!!, active!!)
-          refreshInbox(session!!)
+          messages=messages+FixerMessage("local:"+clientId,current.userId,body,false,null,null,true)
+          try {
+           withContext(Dispatchers.IO) {
+            FixerApi.send(current.baseUrl,current.token,conversation.id,body,clientId)
+            FixerOutbox(ctx).use { it.remove(clientId) }
+           }
+           refreshMessages(current,conversation)
+           refreshInbox(current)
+          } catch (_:Exception) {
+           FixerOutboxScheduler.enqueue(ctx)
+           error="Message saved. It will send automatically when internet returns."
+          }
          }
         }
         draft = ""
