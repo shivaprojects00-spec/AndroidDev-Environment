@@ -32,6 +32,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberUpdatedState
 import org.json.JSONObject
 import java.util.UUID
+import java.net.URL
+private fun isValidFixerBaseUrl(value:String):Boolean=runCatching{val u=URL(value.trim());u.protocol=="https"||(u.protocol=="http"&&(u.host=="127.0.0.1"||u.host=="localhost"))}.getOrDefault(false)
 private val Purple=Color(0xFF6845E8);private val Page=Color(0xFFF8F8FC);private val Ink=Color(0xFF17172A);private val Muted=Color(0xFF85859A)
 class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);setContent{FixerApp()}}}
 @Composable private fun FixerApp(){
@@ -112,7 +114,7 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
       FixerSessionStore.save(ctx,base,u,myId,token);session=FixerSession(base.trimEnd('/'),u,myId,token)
       if(mode=="Create account")recoveryKey=data.getString("recovery_key")
      }
-    } }},enabled=!busy&&base.startsWith("https://")&&user.length>=3&&(if(mode=="Recover")recovery.isNotBlank()&&newPass.length>=10 else pass.length>=10),modifier=Modifier.fillMaxWidth()){Text(if(busy)"Please wait…" else mode)}
+    } }},enabled=!busy&&isValidFixerBaseUrl(base)&&user.length>=3&&(if(mode=="Recover")recovery.isNotBlank()&&newPass.length>=10 else pass.length>=10),modifier=Modifier.fillMaxWidth()){Text(if(busy)"Please wait…" else mode)}
     if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error);if(info.isNotBlank())Text(info,color=Purple)
     Text("No phone, email or Google login required. Save your recovery key safely.",color=Muted,fontSize=11.sp)
    }
