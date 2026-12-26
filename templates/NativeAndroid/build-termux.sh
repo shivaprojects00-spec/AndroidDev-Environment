@@ -27,7 +27,9 @@ if [ ! -f "$SDK_DIR/platforms/android-35/android.jar" ] || [ ! -d "$SDK_DIR/buil
     echo "Install platforms;android-35 and build-tools;35.0.0 with your Android SDK manager, then rerun."
     exit 1
   fi
+  set +o pipefail
   yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" "platforms;android-35" "build-tools;35.0.0"
+  set -o pipefail
 fi
 
 if [ ! -f "$SDK_DIR/platforms/android-35/android.jar" ] || [ ! -d "$SDK_DIR/build-tools/35.0.0" ]; then
