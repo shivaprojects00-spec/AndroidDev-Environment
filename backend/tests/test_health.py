@@ -12,5 +12,5 @@ def test_health_endpoint_reports_service_identity() -> None:
     assert response.json() == {
         "status": "ok",
         "service": "fixer-api",
-        "stage": "foundation",
+        "stage": "mvp",
     }
