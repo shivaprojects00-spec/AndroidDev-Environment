@@ -1,5 +1,5 @@
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
 
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -8,8 +8,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.database import Base, engine, get_db
-from app.models import Conversation, ConversationMember, Message, User, UserBlock, UserReport
-from app.schemas import ConversationCreateIn, LoginIn, MessageCreateIn, RecoverIn, RegisterIn, ReportIn
+from app.models import Conversation, ConversationMember, Message, MessageReaction, User, UserBlock, UserReport
+from app.schemas import ConversationCreateIn, LoginIn, MessageCreateIn, ReactionIn, RecoverIn, RegisterIn, ReportIn
 from app.security import create_access_token, decode_access_token, hash_secret, new_recovery_key, verify_secret
 
 @asynccontextmanager
@@ -64,7 +64,7 @@ def serialize_message(message: Message) -> dict:
         "body": "" if message.deleted_at else message.body,
         "created_at": message.created_at.isoformat(),
         "edited_at": message.edited_at.isoformat() if message.edited_at else None,
-        "deleted": message.deleted_at is not None,
+        "deleted": message.deleted_at is not None,\n        "delivered_at": message.delivered_at.isoformat() if message.delivered_at else None,\n        "read_at": message.read_at.isoformat() if message.read_at else None,
     }
 
 
@@ -226,3 +226,100 @@ def report_user(target_id: str, payload: ReportIn, me: User = Depends(current_us
     db.add(UserReport(reporter_id=me.id, reported_id=target_id, reason=payload.reason.strip()))
     db.commit()
     return {"status": "received"}
+
+
+
+@app.post("/messages/{message_id}/delivered")
+def mark_delivered(message_id: str, me: User = Depends(current_user), db: Session = Depends(get_db)):
+    message = db.get(Message, message_id)
+    if message is None:
+        raise HTTPException(status_code=404, detail="Message not found")
+    member_or_404(db, message.conversation_id, me.id)
+    if message.sender_user_id == me.id:
+        raise HTTPException(status_code=403, detail="Sender cannot acknowledge own message")
+    if message.delivered_at is None:
+        message.delivered_at = datetime.now(timezone.utc)
+        db.commit()
+    return {"status": "delivered", "message_id": message.id}
+
+
+@app.post("/messages/{message_id}/read")
+def mark_read(message_id: str, me: User = Depends(current_user), db: Session = Depends(get_db)):
+    message = db.get(Message, message_id)
+    if message is None:
+        raise HTTPException(status_code=404, detail="Message not found")
+    member_or_404(db, message.conversation_id, me.id)
+    if message.sender_user_id == me.id:
+        raise HTTPException(status_code=403, detail="Sender cannot acknowledge own message")
+    now = datetime.now(timezone.utc)
+    if message.delivered_at is None:
+        message.delivered_at = now
+    if message.read_at is None:
+        message.read_at = now
+    db.commit()
+    return {"status": "read", "message_id": message.id}
+
+
+@app.patch("/messages/{message_id}")
+def edit_message(message_id: str, payload: MessageCreateIn, me: User = Depends(current_user), db: Session = Depends(get_db)):
+    message = db.get(Message, message_id)
+    if message is None or message.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="Message not found")
+    member_or_404(db, message.conversation_id, me.id)
+    if message.sender_user_id != me.id:
+        raise HTTPException(status_code=403, detail="Only the sender can edit this message")
+    created = message.created_at
+    if created.tzinfo is None:
+        created = created.replace(tzinfo=timezone.utc)
+    if datetime.now(timezone.utc) - created > timedelta(minutes=15):
+        raise HTTPException(status_code=409, detail="Edit window has expired")
+    message.body = payload.body
+    message.edited_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(message)
+    return {"message": serialize_message(message)}
+
+
+@app.delete("/messages/{message_id}")
+def delete_message(message_id: str, me: User = Depends(current_user), db: Session = Depends(get_db)):
+    message = db.get(Message, message_id)
+    if message is None or message.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="Message not found")
+    member_or_404(db, message.conversation_id, me.id)
+    if message.sender_user_id != me.id:
+        raise HTTPException(status_code=403, detail="Only the sender can delete this message")
+    message.body = ""
+    message.deleted_at = datetime.now(timezone.utc)
+    db.commit()
+    return {"status": "deleted", "message_id": message.id}
+
+
+@app.post("/messages/{message_id}/reactions")
+def add_reaction(message_id: str, payload: ReactionIn, me: User = Depends(current_user), db: Session = Depends(get_db)):
+    message = db.get(Message, message_id)
+    if message is None or message.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="Message not found")
+    member_or_404(db, message.conversation_id, me.id)
+    exists = db.scalar(select(MessageReaction.id).where(
+        MessageReaction.message_id == message_id, MessageReaction.user_id == me.id,
+        MessageReaction.emoji == payload.emoji))
+    if not exists:
+        db.add(MessageReaction(message_id=message_id, user_id=me.id, emoji=payload.emoji))
+        db.commit()
+    return {"status": "reacted", "emoji": payload.emoji}
+
+
+@app.delete("/messages/{message_id}/reactions")
+def remove_reaction(message_id: str, emoji: str = Query(min_length=1, max_length=16),
+                    me: User = Depends(current_user), db: Session = Depends(get_db)):
+    message = db.get(Message, message_id)
+    if message is None:
+        raise HTTPException(status_code=404, detail="Message not found")
+    member_or_404(db, message.conversation_id, me.id)
+    reaction = db.scalar(select(MessageReaction).where(
+        MessageReaction.message_id == message_id, MessageReaction.user_id == me.id,
+        MessageReaction.emoji == emoji))
+    if reaction:
+        db.delete(reaction)
+        db.commit()
+    return {"status": "reaction_removed"}
