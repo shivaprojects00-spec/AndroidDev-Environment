@@ -283,11 +283,12 @@ async def mark_delivered(message_id: str, me: User = Depends(current_user), db: 
     member_or_404(db, message.conversation_id, me.id)
     if message.sender_user_id == me.id:
         raise HTTPException(status_code=403, detail="Sender cannot acknowledge own message")
-    if message.delivered_at is None:
+    changed = message.delivered_at is None
+    if changed:
         message.delivered_at = datetime.now(timezone.utc)
         db.commit()
-    await connections.send_user(message.sender_user_id, {"type": "message.delivered", "message_id": message.id})
-    return {"status": "delivered", "message_id": message.id}
+        await connections.send_user(message.sender_user_id, {"type": "message.delivered", "message_id": message.id})
+    return {"status": "delivered", "message_id": message.id, "changed": changed}
 
 
 @app.post("/messages/{message_id}/read")
@@ -299,13 +300,14 @@ async def mark_read(message_id: str, me: User = Depends(current_user), db: Sessi
     if message.sender_user_id == me.id:
         raise HTTPException(status_code=403, detail="Sender cannot acknowledge own message")
     now = datetime.now(timezone.utc)
+    changed = message.read_at is None
     if message.delivered_at is None:
         message.delivered_at = now
-    if message.read_at is None:
+    if changed:
         message.read_at = now
-    db.commit()
-    await connections.send_user(message.sender_user_id, {"type": "message.read", "message_id": message.id})
-    return {"status": "read", "message_id": message.id}
+        db.commit()
+        await connections.send_user(message.sender_user_id, {"type": "message.read", "message_id": message.id})
+    return {"status": "read", "message_id": message.id, "changed": changed}
 
 
 @app.patch("/messages/{message_id}")
