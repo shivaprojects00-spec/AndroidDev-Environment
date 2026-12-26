@@ -58,6 +58,7 @@ class FixerOutbox(context: Context) : SQLiteOpenHelper(
     }
 
     fun pending(userId: String, conversationId: String? = null): List<FixerPendingMessage> {
+        // Purge stale unsent items before either the UI or retry worker can read the queue.
         // The local encrypted retry queue follows the same 20-day rolling retention.
         val cutoff = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(20)
         writableDatabase.delete("pending_messages", "created_at <= ?", arrayOf(cutoff.toString()))
