@@ -5,6 +5,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 
 data class FixerPendingMessage(
     val clientMessageId: String,
@@ -57,6 +58,9 @@ class FixerOutbox(context: Context) : SQLiteOpenHelper(
     }
 
     fun pending(userId: String, conversationId: String? = null): List<FixerPendingMessage> {
+        // The local encrypted retry queue follows the same 20-day rolling retention.
+        val cutoff = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(20)
+        writableDatabase.delete("pending_messages", "created_at <= ?", arrayOf(cutoff.toString()))
         val db = readableDatabase
         val cursor = if (conversationId == null) {
             db.query("pending_messages", null, "user_id = ?", arrayOf(userId), null, null, "created_at ASC")
