@@ -232,7 +232,9 @@ def recover_device(payload: DeviceRecoverIn, db: Session = Depends(get_db)):
     challenge.consumed_at = now
     db.commit()
     return {"status": "device_recovered", "recovery_key": new_key,
-            "recovery_key_notice": "Old devices were revoked. Save this new recovery key."}
+            "recovery_key_notice": "Old devices were revoked. Save this new recovery key.",
+            "access_token": create_access_token(user.id), "token_type": "bearer",
+            "user": {"id": user.id, "username": user.username}}
 
 
 @app.post("/auth/register")
