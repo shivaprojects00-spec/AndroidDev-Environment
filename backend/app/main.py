@@ -582,7 +582,7 @@ async def mark_read(message_id: str, me: User = Depends(current_user), db: Sessi
     try:
         with shard_session(shard_id) as shard_db:
             message = shard_db.get(Message, message_id)
-            if message is None:
+            if message is None or message_is_expired(message):
                 raise HTTPException(status_code=404, detail="Message not found")
             member_or_404(db, message.conversation_id, me.id)
             if message.sender_user_id == me.id:
@@ -639,7 +639,7 @@ def delete_message(message_id: str, me: User = Depends(current_user), db: Sessio
     try:
         with shard_session(shard_id) as shard_db:
             message = shard_db.get(Message, message_id)
-            if message is None or message.deleted_at is not None:
+            if message is None or message.deleted_at is not None or message_is_expired(message):
                 raise HTTPException(status_code=404, detail="Message not found")
             member_or_404(db, message.conversation_id, me.id)
             if message.sender_user_id != me.id:
