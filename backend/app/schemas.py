@@ -29,3 +29,7 @@ class MessageCreateIn(BaseModel):
 
 class ReportIn(BaseModel):
     reason: str = Field(min_length=3, max_length=500)
+
+
+class ReactionIn(BaseModel):
+    emoji: str = Field(min_length=1, max_length=16)
