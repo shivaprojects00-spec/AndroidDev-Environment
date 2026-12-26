@@ -88,3 +88,25 @@ def test_receipts_edit_delete_and_reactions():
     assert client.delete(f"/messages/{message_id}", headers=sender).status_code == 200
     history = client.get(f"/conversations/{conversation}/messages", headers=receiver)
     assert history.status_code == 200 and history.json()["messages"][0]["deleted"] is True
+
+
+
+def test_websocket_delivers_new_message_to_recipient():
+    _, alice = register("SocketAlice")
+    bob_data, bob = register("SocketBob")
+    conversation = client.post("/conversations", json={"username": "SocketBob"}, headers=alice)
+    assert conversation.status_code == 201
+    conversation_id = conversation.json()["conversation_id"]
+
+    with client.websocket_connect("/ws", headers=bob) as socket:
+        assert socket.receive_json()["type"] == "connected"
+        sent = client.post(
+            f"/conversations/{conversation_id}/messages",
+            json={"client_message_id": "socket-message-0001", "body": "Live hello"},
+            headers=alice,
+        )
+        assert sent.status_code == 201
+        event = socket.receive_json()
+        assert event["type"] == "message.new"
+        assert event["message"]["body"] == "Live hello"
+        assert event["message"]["sender_user_id"] != bob_data["user"]["id"]
