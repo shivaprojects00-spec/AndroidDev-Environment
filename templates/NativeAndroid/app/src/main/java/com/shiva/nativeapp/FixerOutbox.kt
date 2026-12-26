@@ -39,7 +39,7 @@ class FixerOutbox(context: Context) : SQLiteOpenHelper(
             put("client_message_id", clientMessageId)
             put("user_id", userId)
             put("conversation_id", conversationId)
-            put("body", body)
+            put("body", FixerSessionStore.encryptLocal(body))
             put("created_at", System.currentTimeMillis())
         }
         writableDatabase.insertWithOnConflict("pending_messages", null, values, SQLiteDatabase.CONFLICT_REPLACE)
@@ -61,7 +61,7 @@ class FixerOutbox(context: Context) : SQLiteOpenHelper(
                             it.getString(it.getColumnIndexOrThrow("client_message_id")),
                             it.getString(it.getColumnIndexOrThrow("user_id")),
                             it.getString(it.getColumnIndexOrThrow("conversation_id")),
-                            it.getString(it.getColumnIndexOrThrow("body")),
+                            FixerSessionStore.decryptLocal(it.getString(it.getColumnIndexOrThrow("body"))),
                             it.getLong(it.getColumnIndexOrThrow("created_at"))
                         )
                     )
