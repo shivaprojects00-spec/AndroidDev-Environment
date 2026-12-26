@@ -69,3 +69,22 @@ def test_block_report_and_blocked_messaging():
 def test_auth_required_and_invalid_payloads():
     assert client.get("/conversations").status_code == 401
     assert client.post("/auth/register", json={"username": "ab", "password": "short"}).status_code == 422
+
+
+def test_receipts_edit_delete_and_reactions():
+    _, sender = register("Emma")
+    recipient, receiver = register("Frank")
+    conversation = client.post("/conversations", json={"username": "Frank"}, headers=sender).json()["conversation_id"]
+    sent = client.post(f"/conversations/{conversation}/messages",
+        json={"client_message_id": "receipt-message-0001", "body": "Original"}, headers=sender)
+    assert sent.status_code == 201
+    message_id = sent.json()["message"]["id"]
+    assert client.post(f"/messages/{message_id}/delivered", headers=receiver).status_code == 200
+    assert client.post(f"/messages/{message_id}/read", headers=receiver).status_code == 200
+    assert client.post(f"/messages/{message_id}/reactions", json={"emoji": "👍"}, headers=receiver).status_code == 200
+    edited = client.patch(f"/messages/{message_id}", json={"body": "Updated"}, headers=sender)
+    assert edited.status_code == 200 and edited.json()["message"]["body"] == "Updated"
+    assert client.delete(f"/messages/{message_id}/reactions?emoji=👍", headers=receiver).status_code == 200
+    assert client.delete(f"/messages/{message_id}", headers=sender).status_code == 200
+    history = client.get(f"/conversations/{conversation}/messages", headers=receiver)
+    assert history.status_code == 200 and history.json()["messages"][0]["deleted"] is True
