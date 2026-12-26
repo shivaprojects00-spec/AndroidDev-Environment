@@ -3,7 +3,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 
-if ! python -c "import fastapi, sqlalchemy, pwdlib, jwt, websockets" >/dev/null 2>&1; then
+if ! python -c "import fastapi, sqlalchemy, pwdlib, jwt, websockets, uvicorn" >/dev/null 2>&1; then
   echo "Installing FIXER local API dependencies..."
   python -m pip install -r requirements.txt
 fi
