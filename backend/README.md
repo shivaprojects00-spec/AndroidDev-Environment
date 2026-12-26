@@ -38,9 +38,10 @@ python -m pytest -q
 
 ## Release limitations
 
-- Android account and chat screens use this API; the Android client now opens an authenticated WebSocket and reconnects after a dropped connection.
+- Android account and chat screens use this API; the Android client opens an authenticated WebSocket and reconnects after a dropped connection.
+- The Android app stores outgoing messages in an encrypted local outbox and retries them when network connectivity returns. A remote message cannot travel between distant users while there is no internet or physical relay path.
 - WebSocket fan-out currently runs in one API process; multi-instance deployments need shared pub/sub.
-- Durable offline outbox, push notifications, end-to-end encryption, rate limiting, account deletion and reviewed database migrations remain to be implemented and tested.
+- Background push notifications, end-to-end encryption, rate limiting, account deletion and reviewed database migrations remain to be implemented and tested.
 - Startup creates tables for MVP convenience; production must use versioned migrations and a backup/restore drill.
 - Recovery keys are returned once and stored only as Argon2 hashes.
-- Automatic SMS fallback is not promised; Android SMS sending is restricted and depends on cellular service and policy compliance.
+- No SMS fallback or guaranteed background push notification is implemented. Messages queued on a sender's phone are uploaded when that phone reconnects; recipient delivery requires a reachable server and then the recipient app to reconnect unless push notifications are added.
