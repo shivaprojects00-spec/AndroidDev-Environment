@@ -1,5 +1,6 @@
 package com.shiva.nativeapp
 
+import android.app.ActivityManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -22,11 +23,18 @@ class FixerFirebaseMessagingService : FirebaseMessagingService() {
     }
 
     override fun onMessageReceived(message: RemoteMessage) {
+        if (isAppForeground()) return
         val title = message.notification?.title
             ?: message.data["sender"]
             ?: "New FIXER message"
         val body = message.notification?.body ?: "You have a new message"
         showNotification(title, body)
+    }
+
+    private fun isAppForeground(): Boolean {
+        val manager = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val process = manager.runningAppProcesses?.firstOrNull { it.processName == packageName }
+        return process?.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
     }
 
     private fun showNotification(title: String, body: String) {
