@@ -71,3 +71,14 @@ def device_fingerprint(public_key_b64: str) -> str:
     import base64
     import hashlib
     return hashlib.sha256(base64.b64decode(public_key_b64, validate=True)).hexdigest()
+
+
+def validate_device_public_key(public_key_b64: str) -> bool:
+    import base64
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    try:
+        key = serialization.load_der_public_key(base64.b64decode(public_key_b64, validate=True))
+        return isinstance(key, ec.EllipticCurvePublicKey) and isinstance(key.curve, ec.SECP256R1)
+    except Exception:
+        return False
