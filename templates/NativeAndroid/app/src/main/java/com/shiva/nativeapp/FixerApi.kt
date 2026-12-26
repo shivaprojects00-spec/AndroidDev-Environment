@@ -1,0 +1,59 @@
+package com.shiva.nativeapp
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.UUID
+data class FixerPeer(val id:String,val username:String)
+data class FixerConversation(val id:String,val peer:String,val lastMessage:String,val peerId:String="")
+data class FixerMessage(val id:String,val senderId:String,val body:String,val deleted:Boolean,val deliveredAt:String?,val readAt:String?,val pending:Boolean=false,val failureReason:String?=null)
+class FixerApiException(message:String,val statusCode:Int=0):Exception(message)
+object FixerApi {
+ private fun call(base:String,path:String,method:String="GET",token:String?=null,body:JSONObject?=null):JSONObject {
+  val clean=base.trim().trimEnd('/')
+  val parsed=URL(clean)
+  val localHost=parsed.host=="127.0.0.1"||parsed.host=="localhost"
+  if(parsed.protocol!="https"&&!(parsed.protocol=="http"&&localHost)) throw FixerApiException("Use HTTPS, or HTTP only for localhost testing")
+  val c=URL(clean+path).openConnection() as HttpURLConnection
+  try {
+   c.requestMethod=method;c.connectTimeout=15000;c.readTimeout=15000
+   c.setRequestProperty("Accept","application/json")
+   if(token!=null)c.setRequestProperty("Authorization","Bearer "+token)
+   if(body!=null){c.doOutput=true;c.setRequestProperty("Content-Type","application/json; charset=utf-8");c.outputStream.use{it.write(body.toString().toByteArray(Charsets.UTF_8))}}
+   val status=c.responseCode
+   val text=(if(status in 200..299)c.inputStream else c.errorStream)?.bufferedReader()?.use{it.readText()}.orEmpty()
+   val json=if(text.isBlank())JSONObject() else JSONObject(text)
+   if(status !in 200..299)throw FixerApiException(json.optString("detail").ifBlank{"Request failed ("+status+")"},status)
+   return json
+  } catch(e:FixerApiException){throw e}catch(e:Exception){throw FixerApiException(e.message?:"Unable to reach FIXER server")}finally{c.disconnect()}
+ }
+ private fun deviceAuth(b:String,u:String,purpose:String,recoveryKey:String?=null):JSONObject {
+  val publicKey=FixerDeviceIdentity.publicKey()
+  val challenge=call(b,"/auth/challenge/"+purpose,"POST",body=JSONObject().put("username",u).put("public_key",publicKey))
+  val challengeId=challenge.getString("challenge_id")
+  val signature=FixerDeviceIdentity.sign(challenge.getString("challenge"))
+  val proof=JSONObject().put("challenge_id",challengeId).put("signature",signature)
+  return when(purpose){
+   "register"->call(b,"/auth/register-device","POST",body=proof)
+   "login"->call(b,"/auth/login-device","POST",body=proof)
+   "recover"->call(b,"/auth/recover-device","POST",body=proof.put("recovery_key",recoveryKey))
+   else->throw FixerApiException("Unknown device authentication mode")
+  }
+ }
+ fun registerDevice(b:String,u:String)=deviceAuth(b,u,"register")
+ fun loginDevice(b:String,u:String)=deviceAuth(b,u,"login")
+ fun recoverDevice(b:String,u:String,key:String)=deviceAuth(b,u,"recover",key)
+ fun savePushToken(b:String,t:String,pushToken:String){call(b,"/devices/push-token","PUT",t,JSONObject().put("token",pushToken))}
+ fun clearPushToken(b:String,t:String){call(b,"/devices/push-token","DELETE",t)}
+ fun search(b:String,t:String,q:String):List<FixerPeer>{val a=call(b,"/users/search?q="+java.net.URLEncoder.encode(q,"UTF-8"),token=t).optJSONArray("users")?:JSONArray();return (0 until a.length()).map{val x=a.getJSONObject(it);FixerPeer(x.getString("id"),x.getString("username"))}}
+ fun openConversation(b:String,t:String,u:String)=call(b,"/conversations","POST",t,JSONObject().put("username",u)).getString("conversation_id")
+ fun conversations(b:String,t:String):List<FixerConversation>{val a=call(b,"/conversations",token=t).optJSONArray("conversations")?:JSONArray();return (0 until a.length()).map{val x=a.getJSONObject(it);val p=x.optJSONArray("participants")?:JSONArray();FixerConversation(x.getString("conversation_id"),if(p.length()>0)p.getJSONObject(0).optString("username") else "Conversation",x.optJSONObject("last_message")?.optString("body").orEmpty(),if(p.length()>0)p.getJSONObject(0).optString("id") else "")}}
+ fun messages(b:String,t:String,id:String):List<FixerMessage>{val a=call(b,"/conversations/"+id+"/messages",token=t).optJSONArray("messages")?:JSONArray();return (0 until a.length()).map{val x=a.getJSONObject(it);FixerMessage(x.getString("id"),x.getString("sender_user_id"),x.optString("body"),x.optBoolean("deleted"),x.optString("delivered_at").takeIf{it.isNotBlank()},x.optString("read_at").takeIf{it.isNotBlank()})}}
+ fun send(b:String,t:String,id:String,body:String,clientMessageId:String=UUID.randomUUID().toString().replace("-",""))=call(b,"/conversations/"+id+"/messages","POST",t,JSONObject().put("client_message_id",clientMessageId).put("body",body)).getJSONObject("message").let{FixerMessage(it.getString("id"),it.getString("sender_user_id"),it.optString("body"),it.optBoolean("deleted"),it.optString("delivered_at").takeIf{x->x.isNotBlank()},it.optString("read_at").takeIf{x->x.isNotBlank()})}
+ fun blockedUsers(b:String,t:String):Set<String>{val a=call(b,"/users/blocks","GET",t).getJSONArray("blocked_users");return (0 until a.length()).map{a.getJSONObject(it).getString("id")}.toSet()}
+ fun blockUser(b:String,t:String,userId:String){call(b,"/users/"+userId+"/block","POST",t)}
+ fun unblockUser(b:String,t:String,userId:String){call(b,"/users/"+userId+"/block","DELETE",t)}
+ fun reportUser(b:String,t:String,userId:String,reason:String){call(b,"/users/"+userId+"/report","POST",t,JSONObject().put("reason",reason))}
+ fun markDelivered(b:String,t:String,id:String){call(b,"/messages/"+id+"/delivered","POST",t)}
+ fun markRead(b:String,t:String,id:String){call(b,"/messages/"+id+"/read","POST",t)}
+}

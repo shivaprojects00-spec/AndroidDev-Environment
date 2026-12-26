@@ -1,260 +1,523 @@
 package com.shiva.nativeapp
-
 import android.os.Bundle
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.layout.ContentScale
-import kotlinx.coroutines.delay
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-
-private val FixerPurple = Color(0xFF6845E8)
-private val FixerBlue = Color(0xFF168CF5)
-private val Page = Color(0xFFF8F8FC)
-private val Ink = Color(0xFF17172A)
-private val Muted = Color(0xFF85859A)
-
-class MainActivity : ComponentActivity() {
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        setContent { FixerApp() }
-    }
-}
-
-private data class ChatPreview(
-    val name: String,
-    val message: String,
-    val time: String,
-    val initials: String,
-    val color: Color,
-    val unread: Int = 0
-)
-
-@Composable
-private fun FixerApp() {
-    var showSplash by remember { mutableStateOf(true) }
-    LaunchedEffect(Unit) {
-        delay(1400)
-        showSplash = false
-    }
-    var selectedTab by remember { mutableStateOf("Chats") }
-    val previews = listOf(
-        ChatPreview("Aarav", "Your conversations will feel at home here.", "9:41", "A", Color(0xFFE9DFFF), 2),
-        ChatPreview("Maya", "A place for the people who matter.", "Yesterday", "M", Color(0xFFFFE6DC)),
-        ChatPreview("FIXER Community", "Your groups and communities, together.", "Tue", "F", Color(0xFFDDEBFF))
-    )
-
-    MaterialTheme(
-        colorScheme = lightColorScheme(
-            primary = FixerPurple,
-            secondary = FixerBlue,
-            background = Page,
-            surface = Color.White,
-            onBackground = Ink,
-            onSurface = Ink
-        )
-    ) {
-        if (showSplash) {
-            FixerSplashScreen()
-        } else {
-        Scaffold(
-            containerColor = Page,
-            bottomBar = {
-                NavigationBar(containerColor = Color.White, tonalElevation = 2.dp) {
-                    val tabs = listOf("Chats", "Updates", "Communities", "You")
-                    tabs.forEach { tab ->
-                        NavigationBarItem(
-                            selected = selectedTab == tab,
-                            onClick = { selectedTab = tab },
-                            icon = {
-                                Text(
-                                    when (tab) {
-                                        "Chats" -> "●"
-                                        "Updates" -> "◉"
-                                        "Communities" -> "◎"
-                                        else -> "○"
-                                    },
-                                    fontSize = 19.sp,
-                                    color = if (selectedTab == tab) FixerPurple else Muted
-                                )
-                            },
-                            label = { Text(tab, fontSize = 10.sp, maxLines = 1) },
-                            alwaysShowLabel = true
-                        )
-                    }
-                }
-            }
-        ) { padding ->
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Color.White)
-                        .padding(horizontal = 20.dp, vertical = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("FIXER", fontSize = 25.sp, fontWeight = FontWeight.ExtraBold, color = Ink, letterSpacing = 1.sp)
-                        Text("Some conversations deserve another chance.", fontSize = 10.sp, color = Muted)
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(42.dp)
-                            .background(Color(0xFFF0EBFF), CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("F", color = FixerPurple, fontWeight = FontWeight.Bold, fontSize = 20.sp)
-                    }
-                }
-
-                when (selectedTab) {
-                    "Chats" -> {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 20.dp, vertical = 17.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Messages", fontSize = 23.sp, fontWeight = FontWeight.Bold, color = Ink, modifier = Modifier.weight(1f))
-                            Text("＋", fontSize = 27.sp, color = FixerPurple)
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 20.dp)
-                                .background(Color.White, RoundedCornerShape(14.dp))
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("⌕", fontSize = 22.sp, color = Muted)
-                            Spacer(Modifier.width(10.dp))
-                            Text("Search conversations", color = Muted, fontSize = 14.sp)
-                        }
-                        Text(
-                            "YOUR PEOPLE",
-                            color = Muted,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.4.sp,
-                            modifier = Modifier.padding(start = 20.dp, top = 22.dp, bottom = 12.dp)
-                        )
-                        LazyColumn(modifier = Modifier.fillMaxSize()) {
-                            items(previews) { chat ->
-                                ChatRow(chat)
-                            }
-                            item {
-                                Text(
-                                    "Preview conversations — live messaging is the next development milestone.",
-                                    color = Muted,
-                                    fontSize = 11.sp,
-                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp)
-                                )
-                            }
-                        }
-                    }
-                    "Updates" -> SimpleSection("Updates", "Stories and status updates will live here.")
-                    "Communities" -> SimpleSection("Communities", "Find your people and join conversations.")
-                    else -> SimpleSection("Your profile", "Your FIXER identity and account settings.")
-                }
-            }
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
+import org.json.JSONObject
+import java.util.UUID
+import java.net.URL
+private fun sanitizeFixerUsername(value:String):String=value.filter { it in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_" }.take(24)
+private fun isValidFixerBaseUrl(value:String):Boolean=runCatching{val u=URL(value.trim());u.protocol=="https"||(u.protocol=="http"&&(u.host=="127.0.0.1"||u.host=="localhost"))}.getOrDefault(false)
+private val Purple=Color(0xFF6845E8);private val Page=Color(0xFFF8F8FC);private val Ink=Color(0xFF17172A);private val Muted=Color(0xFF85859A)
+class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);setContent{FixerApp()}}}
+@Composable private fun FixerApp(){
+ val ctx= LocalContext.current;val scope= rememberCoroutineScope();val clipboard=LocalClipboardManager.current
+ val notificationPermissionLauncher=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){ }
+ var session by remember{mutableStateOf(FixerSessionStore.load(ctx))}
+ var showSplash by remember{mutableStateOf(true)}
+ LaunchedEffect(Unit){delay(1200);showSplash=false}
+ var mode by remember{mutableStateOf("Continue")};var base by remember{mutableStateOf(FixerSessionStore.lastBaseUrl(ctx).ifBlank { "https://fixer-api-opj8.onrender.com" })};var user by remember{mutableStateOf("")};var recovery by remember{mutableStateOf("")}
+ var busy by remember{mutableStateOf(false)};var error by remember{mutableStateOf("")};var info by remember{mutableStateOf("")};var recoveryKey by remember{mutableStateOf("")}
+ var inbox by remember{mutableStateOf(emptyList<FixerConversation>())};var blockedIds by remember{mutableStateOf(emptySet<String>())};var query by remember{mutableStateOf("")};var results by remember{mutableStateOf(emptyList<FixerPeer>())};var active by remember{mutableStateOf<FixerConversation?>(null)};var messages by remember{mutableStateOf(emptyList<FixerMessage>())};var myId by remember{mutableStateOf(session?.userId.orEmpty())}
+ val realtime = remember { FixerRealtime() }
+ fun expireSession() {
+  FixerOutboxScheduler.cancel(ctx)
+  FixerSessionStore.clear(ctx)
+  session = null
+  blockedIds = emptySet()
+  error = "Session expired. Sign in again to continue."
+ }
+ val latestActive by rememberUpdatedState(active)
+ suspend fun task(block:suspend()->Unit){busy=true;error="";try{block()}catch(e:Exception){if(e is FixerApiException && e.statusCode==401 && session!=null)expireSession() else error=e.message?:"Something went wrong"}finally{busy=false}}
+ suspend fun refreshInbox(s:FixerSession){inbox=withContext(Dispatchers.IO){FixerApi.conversations(s.baseUrl,s.token)}}
+ suspend fun refreshMessages(s:FixerSession,c:FixerConversation){
+  val serverMessages=withContext(Dispatchers.IO){FixerApi.messages(s.baseUrl,s.token,c.id)}
+  val queued=withContext(Dispatchers.IO){FixerOutbox(ctx).use{it.pending(s.userId,c.id)}}
+  messages=serverMessages+queued.map{FixerMessage("local:"+it.clientMessageId,s.userId,it.body,false,null,null,true,it.failureReason)}
+  withContext(Dispatchers.IO){serverMessages.filter{it.senderId!=s.userId}.forEach{runCatching{FixerApi.markRead(s.baseUrl,s.token,it.id)}}}
+ }
+ LaunchedEffect(session?.token){session?.let{s->
+  if(Build.VERSION.SDK_INT>=33 && ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){
+   notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+  }
+  scope.launch(Dispatchers.IO){runCatching{FixerPushNotifications.syncToken(ctx,s)}}
+  runCatching{refreshInbox(s);blockedIds=withContext(Dispatchers.IO){FixerApi.blockedUsers(s.baseUrl,s.token)}}.onFailure{if(it is FixerApiException && it.statusCode==401)expireSession() else error=it.message?:"Unable to load inbox"}
+ }}
+ LaunchedEffect(session?.token, active?.id) {
+  val currentSession=session
+  val opened=active
+  if(currentSession!=null && opened!=null){
+   while(true){
+    delay(5000)
+    runCatching{refreshMessages(currentSession,opened);refreshInbox(currentSession)}.onFailure{if(it is FixerApiException && it.statusCode==401)expireSession()}
+   }
+  }
+ }
+ DisposableEffect(session?.token) {
+  val current = session
+  if (current != null) {
+   FixerOutboxScheduler.enqueue(ctx)
+   realtime.start(current) { raw ->
+    runCatching {
+     val event = JSONObject(raw)
+     val type = event.optString("type")
+     if (type == "session.expired") {
+      scope.launch {
+       expireSession()
+      }
+     } else if (type == "message.new" || type == "message.delivered" || type == "message.read") {
+      scope.launch {
+       runCatching {
+        val pushedMessage = event.optJSONObject("message")
+        val incomingConversation = pushedMessage?.optString("conversation_id").orEmpty()
+        val incomingMessageId = pushedMessage?.optString("id").orEmpty()
+        if (type == "message.new" && incomingMessageId.isNotBlank()) {
+         withContext(Dispatchers.IO) {
+          FixerApi.markDelivered(current.baseUrl,current.token,incomingMessageId)
+         }
         }
+        refreshInbox(current)
+        val opened = latestActive
+        if (opened != null && (incomingConversation.isBlank() || incomingConversation == opened.id)) {
+         refreshMessages(current, opened)
         }
+       }.onFailure { error = it.message ?: "Live update failed" }
+      }
+     }
     }
-}
-
-@Composable
-private fun FixerSplashScreen() {
-    Box(
-        modifier = Modifier.fillMaxSize().background(Color.White),
-        contentAlignment = Alignment.Center
-    ) {
-        Image(
-            painter = painterResource(id = R.drawable.fixer_logo),
-            contentDescription = "FIXER logo",
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp),
-            contentScale = ContentScale.Fit
-        )
+   }
+  }
+  onDispose { realtime.stop() }
+ }
+ MaterialTheme(colorScheme=lightColorScheme(primary=Purple,background=Page,surface=Color.White,onBackground=Ink,onSurface=Ink)){
+  if(showSplash){Box(Modifier.fillMaxSize().background(Color.White),contentAlignment=Alignment.Center){Image(painterResource(R.drawable.fixer_logo),"FIXER logo",Modifier.fillMaxWidth().padding(horizontal=18.dp),contentScale=ContentScale.Fit)}}else if(session==null){
+   Column(Modifier.fillMaxSize().background(Page).padding(22.dp),verticalArrangement=Arrangement.Center){
+    Text("FIXER",fontSize=32.sp,fontWeight=FontWeight.ExtraBold,color=Ink);Text("Some conversations deserve another chance.",color=Muted,fontSize=12.sp)
+    Spacer(Modifier.height(24.dp))
+    Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){
+     listOf("Continue","Create username","Recover").forEach{FilterChip(mode==it,{mode=it},label={Text(it)})}
     }
-}
-
-@Composable
-private fun ChatRow(chat: ChatPreview) {
+    OutlinedTextField(base,{base=it},Modifier.fillMaxWidth(),label={Text("FIXER API URL (HTTPS, or localhost for Termux testing)")},singleLine=true)
+    OutlinedTextField(user,{user=sanitizeFixerUsername(it)},Modifier.fillMaxWidth(),label={Text("Unique username")},singleLine=true)
+    if(mode=="Recover"){
+     OutlinedTextField(recovery,{recovery=it.take(128)},Modifier.fillMaxWidth(),label={Text("One-time recovery key")},singleLine=true)
+    }
+    Spacer(Modifier.height(12.dp))
+    Button(onClick={scope.launch{task{
+     val data=withContext(Dispatchers.IO){
+      when(mode){
+       "Create username"->FixerApi.registerDevice(base,user)
+       "Recover"->FixerApi.recoverDevice(base,user,recovery)
+       else->FixerApi.loginDevice(base,user)
+      }
+     }
+     val token=data.getString("access_token")
+     val u=data.getJSONObject("user").getString("username")
+     myId=data.getJSONObject("user").getString("id")
+     FixerSessionStore.save(ctx,base,u,myId,token)
+     session=FixerSession(base.trimEnd('/'),u,myId,token)
+     if(mode=="Create username"||mode=="Recover")recoveryKey=data.optString("recovery_key")
+    }}},enabled=!busy&&isValidFixerBaseUrl(base)&&user.length>=3&&(mode!="Recover"||recovery.isNotBlank()),modifier=Modifier.fillMaxWidth()){
+     Text(if(busy)"Please wait…" else when(mode){"Create username"->"Create account";"Recover"->"Recover account";else->"Continue"})
+    }
+    if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)
+    if(info.isNotBlank())Text(info,color=Purple)
+    Text("No password, phone, email or Google login. Your device is secured silently. Save the one-time recovery key.",color=Muted,fontSize=11.sp)
+   }
+  } else if (active == null) {
+   Column(Modifier.fillMaxSize().background(Page)) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { }
-            .padding(horizontal = 20.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
+     Modifier.fillMaxWidth().background(Color.White).padding(16.dp),
+     verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .size(52.dp)
-                .background(chat.color, CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(chat.initials, color = FixerPurple, fontWeight = FontWeight.Bold, fontSize = 19.sp)
-        }
-        Spacer(Modifier.width(13.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(chat.name, color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-            Spacer(Modifier.height(4.dp))
-            Text(chat.message, color = Muted, fontSize = 12.sp, maxLines = 1)
-        }
-        Column(horizontalAlignment = Alignment.End) {
-            Text(chat.time, color = Muted, fontSize = 10.sp)
-            if (chat.unread > 0) {
-                Spacer(Modifier.height(6.dp))
-                Box(
-                    modifier = Modifier
-                        .background(FixerPurple, CircleShape)
-                        .padding(horizontal = 7.dp, vertical = 3.dp)
-                ) {
-                    Text(chat.unread.toString(), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
+     Column(Modifier.weight(1f)) {
+      Text("FIXER", fontSize = 25.sp, fontWeight = FontWeight.ExtraBold)
+      Text("@"+session!!.username, color = Muted, fontSize = 12.sp)
+     }
+     TextButton(onClick = { scope.launch { task { refreshInbox(session!!) } } }) { Text("Refresh") }
+     TextButton(onClick = {
+      scope.launch {
+       task {
+        val current = session!!
+        withContext(Dispatchers.IO) { FixerApi.clearPushToken(current.baseUrl, current.token) }
+        FixerOutboxScheduler.cancel(ctx)
+        FixerSessionStore.clear(ctx)
+        session = null
+        inbox = emptyList()
+       }
+      }
+     }) { Text("Logout") }
     }
-}
 
-@Composable
-private fun SimpleSection(title: String, subtitle: String) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Box(
-            modifier = Modifier
-                .size(74.dp)
-                .background(Color(0xFFF0EBFF), CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Text("F", color = FixerPurple, fontWeight = FontWeight.ExtraBold, fontSize = 32.sp)
+    Column(Modifier.padding(16.dp)) {
+     Text("Find people", fontWeight = FontWeight.Bold, fontSize = 19.sp)
+     Row(verticalAlignment = Alignment.CenterVertically) {
+      OutlinedTextField(
+       value = query,
+       onValueChange = { query = it },
+       modifier = Modifier.weight(1f),
+       label = { Text("Search username") },
+       singleLine = true
+      )
+      Button(
+       onClick = {
+        scope.launch {
+         task {
+          results = withContext(Dispatchers.IO) {
+           FixerApi.search(session!!.baseUrl, session!!.token, query.trim())
+          }
+         }
         }
-        Spacer(Modifier.height(18.dp))
-        Text(title, color = Ink, fontWeight = FontWeight.Bold, fontSize = 22.sp)
-        Spacer(Modifier.height(8.dp))
-        Text(subtitle, color = Muted, fontSize = 13.sp)
+       },
+       enabled = !busy && query.isNotBlank()
+      ) { Text("Search") }
+     }
+
+     results.forEach { peer ->
+      Row(
+       modifier = Modifier.fillMaxWidth().clickable {
+        scope.launch {
+         task {
+          val id = withContext(Dispatchers.IO) {
+           FixerApi.openConversation(session!!.baseUrl, session!!.token, peer.username)
+          }
+          val conversation = FixerConversation(id, peer.username, "", peer.id)
+          active = conversation
+          refreshMessages(session!!, conversation)
+          refreshInbox(session!!)
+         }
+        }
+       }.padding(8.dp),
+       verticalAlignment = Alignment.CenterVertically
+      ) {
+       Text("@"+peer.username, Modifier.weight(1f))
+       TextButton(onClick = {
+        scope.launch {
+         task {
+          val id = withContext(Dispatchers.IO) {
+           FixerApi.openConversation(session!!.baseUrl, session!!.token, peer.username)
+          }
+          val conversation = FixerConversation(id, peer.username, "", peer.id)
+          active = conversation
+          refreshMessages(session!!, conversation)
+         }
+        }
+       }) { Text("Message") }
+      }
+     }
     }
+
+    HorizontalDivider()
+    Text("Your conversations", Modifier.padding(16.dp), fontWeight = FontWeight.Bold, fontSize = 19.sp)
+    if (inbox.isEmpty()) {
+     Text("No chats yet. Search a username to start.", Modifier.padding(18.dp), color = Muted)
+    }
+    LazyColumn {
+     items(inbox) { conversation ->
+      Row(
+       Modifier.fillMaxWidth().clickable {
+        scope.launch {
+         task {
+          active = conversation
+          refreshMessages(session!!, conversation)
+         }
+        }
+       }.padding(16.dp),
+       verticalAlignment = Alignment.CenterVertically
+      ) {
+       Box(
+        Modifier.size(44.dp).background(Color(0xFFE9DFFF), CircleShape),
+        contentAlignment = Alignment.Center
+       ) {
+        Text(conversation.peer.take(1).uppercase(), color = Purple, fontWeight = FontWeight.Bold)
+       }
+       Spacer(Modifier.width(12.dp))
+       Column {
+        Text(conversation.peer, fontWeight = FontWeight.SemiBold)
+        Text(conversation.lastMessage.ifBlank { "Start a conversation" }, color = Muted, fontSize = 12.sp)
+       }
+      }
+      HorizontalDivider()
+     }
+    }
+   }
+  } else {
+   var draft by remember(active?.id) { mutableStateOf("") }
+   var moreMenuExpanded by remember(active?.id) { mutableStateOf(false) }
+   var showReportDialog by remember(active?.id) { mutableStateOf(false) }
+   var showBlockConfirm by remember(active?.id) { mutableStateOf(false) }
+   var reportReason by remember(active?.id) { mutableStateOf("") }
+   val isPeerBlocked = active!!.peerId in blockedIds
+   val messageListState = rememberLazyListState()
+   LaunchedEffect(messages.size) {
+    if (messages.isNotEmpty()) messageListState.animateScrollToItem(messages.lastIndex)
+   }
+   Column(Modifier.fillMaxSize().background(Page)) {
+    Row(
+     Modifier.fillMaxWidth().background(Color.White).padding(10.dp),
+     verticalAlignment = Alignment.CenterVertically
+    ) {
+     TextButton(onClick = {
+      active = null
+      messages = emptyList()
+      scope.launch { task { refreshInbox(session!!) } }
+     }) { Text("Back") }
+     Text(active!!.peer, Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+     TextButton(onClick = { scope.launch { task { refreshMessages(session!!, active!!) } } }) { Text("Refresh") }
+     Box {
+      TextButton(onClick = { moreMenuExpanded = true }) { Text("More") }
+      DropdownMenu(expanded = moreMenuExpanded, onDismissRequest = { moreMenuExpanded = false }) {
+       DropdownMenuItem(
+        text = { Text(if (isPeerBlocked) "Unblock user" else "Block user") },
+        onClick = {
+         moreMenuExpanded = false
+         if (isPeerBlocked) {
+          scope.launch {
+           task {
+            val current = session!!
+            val peerId = active!!.peerId
+            withContext(Dispatchers.IO) { FixerApi.unblockUser(current.baseUrl,current.token,peerId) }
+            blockedIds = blockedIds - peerId
+            info = "User unblocked."
+           }
+          }
+         } else {
+          showBlockConfirm = true
+         }
+        }
+       )
+       DropdownMenuItem(
+        text = { Text("Report user") },
+        onClick = {
+         moreMenuExpanded = false
+         reportReason = ""
+         showReportDialog = true
+        }
+       )
+      }
+     }
+    }
+
+    if (isPeerBlocked) Text("You blocked this user. Unblock them to send messages.",color=Muted,modifier=Modifier.padding(horizontal=16.dp,vertical=6.dp))
+    if (info.isNotBlank()) Text(info,color=Purple,modifier=Modifier.padding(horizontal=16.dp,vertical=4.dp))
+    LazyColumn(state=messageListState,modifier=Modifier.weight(1f).fillMaxWidth().padding(12.dp)) {
+     items(messages) { message ->
+      Row(
+       Modifier.fillMaxWidth(),
+       horizontalArrangement = if (message.senderId == myId) Arrangement.End else Arrangement.Start
+      ) {
+       Surface(
+        color = if (message.senderId == myId) Color(0xFFEDE7FF) else Color.White,
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.padding(vertical = 4.dp).widthIn(max = 300.dp)
+       ) {
+        Column(Modifier.padding(12.dp)) {
+         Text(
+          if (message.deleted) "Message deleted" else message.body,
+          color = Ink
+         )
+         if (message.senderId == myId) {
+          Text(
+           when {
+            message.pending && message.failureReason != null -> "Not sent"
+            message.pending -> "Queued · sending when connected"
+            message.readAt != null -> "Read"
+            message.deliveredAt != null -> "Delivered"
+            else -> "Sent"
+           },
+           color = Muted,
+           fontSize = 10.sp,
+           modifier = Modifier.align(Alignment.End)
+          )
+          if (message.failureReason != null && message.pending) {
+           Text("Not sent: " + message.failureReason, color = MaterialTheme.colorScheme.error, fontSize = 11.sp)
+           Row {
+            TextButton(onClick = {
+             val pendingId = message.id.removePrefix("local:")
+             scope.launch {
+              task {
+               withContext(Dispatchers.IO) {
+                FixerOutbox(ctx).use { it.clearFailure(pendingId) }
+               }
+               FixerOutboxScheduler.enqueue(ctx)
+               refreshMessages(session!!, active!!)
+              }
+             }
+            }) { Text("Retry") }
+            TextButton(onClick = {
+             val pendingId = message.id.removePrefix("local:")
+             scope.launch {
+              task {
+               withContext(Dispatchers.IO) {
+                FixerOutbox(ctx).use { it.remove(pendingId) }
+               }
+               FixerOutboxScheduler.enqueue(ctx)
+               refreshMessages(session!!, active!!)
+              }
+             }
+            }) { Text("Remove") }
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+
+    if (showBlockConfirm) {
+     AlertDialog(
+      onDismissRequest = { showBlockConfirm = false },
+      title = { Text("Block ${active!!.peer}?") },
+      text = { Text("You will not be able to send messages to this user. You can unblock them later.") },
+      confirmButton = {
+       TextButton(onClick = {
+        showBlockConfirm = false
+        scope.launch {
+         task {
+          val current = session!!
+          val peerId = active!!.peerId
+          withContext(Dispatchers.IO) { FixerApi.blockUser(current.baseUrl,current.token,peerId) }
+          blockedIds = blockedIds + peerId
+          info = "User blocked. Messaging is disabled."
+         }
+        }
+       }) { Text("Block") }
+      },
+      dismissButton = { TextButton(onClick = { showBlockConfirm = false }) { Text("Cancel") } }
+     )
+    }
+
+    if (showReportDialog) {
+     AlertDialog(
+      onDismissRequest = { showReportDialog = false },
+      title = { Text("Report ${active!!.peer}") },
+      text = {
+       Column {
+        Text("Tell us why you are reporting this account.")
+        OutlinedTextField(
+         value = reportReason,
+         onValueChange = { reportReason = it.take(500) },
+         label = { Text("Reason") },
+         maxLines = 4
+        )
+       }
+      },
+      confirmButton = {
+       TextButton(
+        enabled = reportReason.trim().length >= 3 && !busy,
+        onClick = {
+         val reason = reportReason.trim()
+         showReportDialog = false
+         scope.launch {
+          task {
+           val current = session!!
+           val peerId = active!!.peerId
+           withContext(Dispatchers.IO) {
+            FixerApi.reportUser(current.baseUrl,current.token,peerId,reason)
+           }
+           info = "Report submitted. Thank you."
+          }
+         }
+        }
+       ) { Text("Submit report") }
+      },
+      dismissButton = {
+       TextButton(onClick = { showReportDialog = false }) { Text("Cancel") }
+      }
+     )
+    }
+
+    if (error.isNotBlank()) {
+     Text(error, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(8.dp))
+    }
+
+    Row(
+     Modifier.fillMaxWidth().background(Color.White).padding(8.dp),
+     verticalAlignment = Alignment.CenterVertically
+    ) {
+     OutlinedTextField(
+      value = draft,
+      onValueChange = { draft = it.take(10000) },
+      modifier = Modifier.weight(1f),
+      placeholder = { Text("Message…") },
+      maxLines = 4,
+      enabled = !isPeerBlocked
+     )
+     Spacer(Modifier.width(8.dp))
+     Button(
+      onClick = {
+       val body = draft.trim()
+       if (body.isNotEmpty()) {
+        scope.launch {
+         task {
+          val current=session!!
+          val conversation=active!!
+          val clientId=UUID.randomUUID().toString().replace("-","")
+          withContext(Dispatchers.IO) {
+           FixerOutbox(ctx).use { it.enqueue(current.userId,conversation.id,body,clientId) }
+          }
+          messages=messages+FixerMessage("local:"+clientId,current.userId,body,false,null,null,true)
+          FixerOutboxScheduler.enqueue(ctx)
+          draft = ""
+         }
+        }
+       }
+      },
+      enabled = !busy && !isPeerBlocked && draft.isNotBlank()
+     ) { Text("Send") }
+    }
+   }
+  }
+
+  if (recoveryKey.isNotBlank()) {
+   AlertDialog(
+    onDismissRequest = {},
+    title = { Text("Your one-time recovery key") },
+    text = { SelectionContainer { Text("Save this key safely. It cannot be shown again.\\n\\n"+recoveryKey, fontWeight = FontWeight.SemiBold) } },
+    confirmButton = {
+     Row {
+      TextButton(onClick = { clipboard.setText(AnnotatedString(recoveryKey)) }) { Text("Copy key") }
+      TextButton(onClick = { recoveryKey = "" }) { Text("I saved it") }
+     }
+    }
+   )
+  }
+ }
 }

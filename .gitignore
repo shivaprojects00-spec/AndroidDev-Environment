@@ -1,0 +1,28 @@
+# Python / FIXER backend
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+backend/fixer.db
+backend/*.db
+*.sqlite
+*.sqlite3
+.env
+.env.*
+!.env.example
+
+# Android / Gradle local build outputs
+.gradle/
+**/build/
+local.properties
+*.apk
+*.aab
+*.jks
+*.keystore
+google-services.json
+
+# Editors and OS
+.idea/
+.vscode/
+.DS_Store
