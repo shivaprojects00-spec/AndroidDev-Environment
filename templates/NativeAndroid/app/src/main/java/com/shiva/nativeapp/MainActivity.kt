@@ -82,13 +82,18 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
      } else if (type == "message.new" || type == "message.delivered" || type == "message.read") {
       scope.launch {
        runCatching {
+        val pushedMessage = event.optJSONObject("message")
+        val incomingConversation = pushedMessage?.optString("conversation_id").orEmpty()
+        val incomingMessageId = pushedMessage?.optString("id").orEmpty()
+        if (type == "message.new" && incomingMessageId.isNotBlank()) {
+         withContext(Dispatchers.IO) {
+          FixerApi.markDelivered(current.baseUrl,current.token,incomingMessageId)
+         }
+        }
         refreshInbox(current)
         val opened = latestActive
-        if (opened != null) {
-         val incomingConversation = event.optJSONObject("message")?.optString("conversation_id").orEmpty()
-         if (incomingConversation.isBlank() || incomingConversation == opened.id) {
-          refreshMessages(current, opened)
-         }
+        if (opened != null && (incomingConversation.isBlank() || incomingConversation == opened.id)) {
+         refreshMessages(current, opened)
         }
        }.onFailure { error = it.message ?: "Live update failed" }
       }
