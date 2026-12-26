@@ -31,7 +31,7 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
  var session by remember{mutableStateOf(FixerSessionStore.load(ctx))}
  var mode by remember{mutableStateOf("Login")};var base by remember{mutableStateOf("")};var user by remember{mutableStateOf("")};var pass by remember{mutableStateOf("")};var recovery by remember{mutableStateOf("")};var newPass by remember{mutableStateOf("")}
  var busy by remember{mutableStateOf(false)};var error by remember{mutableStateOf("")};var info by remember{mutableStateOf("")};var recoveryKey by remember{mutableStateOf("")}
- var inbox by remember{mutableStateOf(emptyList<FixerConversation>())};var query by remember{mutableStateOf("")};var results by remember{mutableStateOf(emptyList<FixerPeer>())};var active by remember{mutableStateOf<FixerConversation?>(null)};var messages by remember{mutableStateOf(emptyList<FixerMessage>())};var myId by remember{mutableStateOf("")}
+ var inbox by remember{mutableStateOf(emptyList<FixerConversation>())};var query by remember{mutableStateOf("")};var results by remember{mutableStateOf(emptyList<FixerPeer>())};var active by remember{mutableStateOf<FixerConversation?>(null)};var messages by remember{mutableStateOf(emptyList<FixerMessage>())};var myId by remember{mutableStateOf(session?.userId.orEmpty())}
  suspend fun task(block:suspend()->Unit){busy=true;error="";try{block()}catch(e:Exception){error=e.message?:"Something went wrong"}finally{busy=false}}
  suspend fun refreshInbox(s:FixerSession){inbox=withContext(Dispatchers.IO){FixerApi.conversations(s.baseUrl,s.token)}}
  suspend fun refreshMessages(s:FixerSession,c:FixerConversation){messages=withContext(Dispatchers.IO){FixerApi.messages(s.baseUrl,s.token,c.id)};withContext(Dispatchers.IO){messages.filter{it.senderId!=myId}.forEach{runCatching{FixerApi.markRead(s.baseUrl,s.token,it.id)}}}}
@@ -48,8 +48,8 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
     Spacer(Modifier.height(12.dp));Button(onClick={scope.launch{task{
      if(mode=="Recover"){withContext(Dispatchers.IO){FixerApi.recover(base,user,recovery,newPass)};info="Password updated. Sign in now."}
      else{val data=withContext(Dispatchers.IO){if(mode=="Login")FixerApi.login(base,user,pass)else FixerApi.register(base,user,pass)}
-      val token=data.getString("access_token");val u=data.getJSONObject("user").getString("username");myId=data.getJSONObject("user").optString("id")
-      FixerSessionStore.save(ctx,base,u,token);session=FixerSession(base.trimEnd('/'),u,token)
+      val token=data.getString("access_token");val u=data.getJSONObject("user").getString("username");myId=data.getJSONObject("user").getString("id")
+      FixerSessionStore.save(ctx,base,u,myId,token);session=FixerSession(base.trimEnd('/'),u,myId,token)
       if(mode=="Create account")recoveryKey=data.getString("recovery_key")
      }
     } }},enabled=!busy&&base.startsWith("https://")&&user.length>=3&&(if(mode=="Recover")recovery.isNotBlank()&&newPass.length>=10 else pass.length>=10),modifier=Modifier.fillMaxWidth()){Text(if(busy)"Please wait…" else mode)}
