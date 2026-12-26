@@ -1,7 +1,12 @@
 package com.shiva.nativeapp
 import android.os.Bundle
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -43,6 +48,7 @@ private val Purple=Color(0xFF6845E8);private val Page=Color(0xFFF8F8FC);private 
 class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);setContent{FixerApp()}}}
 @Composable private fun FixerApp(){
  val ctx= LocalContext.current;val scope= rememberCoroutineScope();val clipboard=LocalClipboardManager.current
+ val notificationPermissionLauncher=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){ }
  var session by remember{mutableStateOf(FixerSessionStore.load(ctx))}
  var showSplash by remember{mutableStateOf(true)}
  LaunchedEffect(Unit){delay(1200);showSplash=false}
@@ -66,7 +72,13 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
   messages=serverMessages+queued.map{FixerMessage("local:"+it.clientMessageId,s.userId,it.body,false,null,null,true,it.failureReason)}
   withContext(Dispatchers.IO){serverMessages.filter{it.senderId!=s.userId}.forEach{runCatching{FixerApi.markRead(s.baseUrl,s.token,it.id)}}}
  }
- LaunchedEffect(session?.token){session?.let{s->runCatching{refreshInbox(s);blockedIds=withContext(Dispatchers.IO){FixerApi.blockedUsers(s.baseUrl,s.token)}}.onFailure{if(it is FixerApiException && it.statusCode==401)expireSession() else error=it.message?:"Unable to load inbox"}}}
+ LaunchedEffect(session?.token){session?.let{s->
+  if(Build.VERSION.SDK_INT>=33 && ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){
+   notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+  }
+  runCatching{withContext(Dispatchers.IO){FixerPushNotifications.syncToken(ctx,s)}}
+  runCatching{refreshInbox(s);blockedIds=withContext(Dispatchers.IO){FixerApi.blockedUsers(s.baseUrl,s.token)}}.onFailure{if(it is FixerApiException && it.statusCode==401)expireSession() else error=it.message?:"Unable to load inbox"}
+ }}
  LaunchedEffect(session?.token, active?.id) {
   val currentSession=session
   val opened=active
