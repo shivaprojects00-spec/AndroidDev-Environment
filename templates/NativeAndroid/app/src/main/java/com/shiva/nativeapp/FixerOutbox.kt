@@ -11,14 +11,15 @@ data class FixerPendingMessage(
     val userId: String,
     val conversationId: String,
     val body: String,
-    val createdAt: Long
+    val createdAt: Long,
+    val failureReason: String? = null
 )
 
 class FixerOutbox(context: Context) : SQLiteOpenHelper(
     context.applicationContext,
     "fixer_outbox.db",
     null,
-    2
+    3
 ) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -27,7 +28,8 @@ class FixerOutbox(context: Context) : SQLiteOpenHelper(
                 "user_id TEXT NOT NULL, " +
                 "conversation_id TEXT NOT NULL, " +
                 "body TEXT NOT NULL, " +
-                "created_at INTEGER NOT NULL)"
+                "created_at INTEGER NOT NULL, " +
+                "failure_reason TEXT)"
         )
         db.execSQL("CREATE INDEX ix_pending_conversation ON pending_messages(user_id, conversation_id, created_at)")
     }
@@ -35,6 +37,9 @@ class FixerOutbox(context: Context) : SQLiteOpenHelper(
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) {
             db.execSQL("ALTER TABLE pending_messages ADD COLUMN user_id TEXT NOT NULL DEFAULT ''")
+        }
+        if (oldVersion < 3) {
+            db.execSQL("ALTER TABLE pending_messages ADD COLUMN failure_reason TEXT")
         }
     }
 
@@ -45,6 +50,7 @@ class FixerOutbox(context: Context) : SQLiteOpenHelper(
             put("conversation_id", conversationId)
             put("body", FixerSessionStore.encryptLocal(body))
             put("created_at", System.currentTimeMillis())
+            putNull("failure_reason")
         }
         writableDatabase.insertWithOnConflict("pending_messages", null, values, SQLiteDatabase.CONFLICT_REPLACE)
         return clientMessageId
@@ -66,12 +72,23 @@ class FixerOutbox(context: Context) : SQLiteOpenHelper(
                             it.getString(it.getColumnIndexOrThrow("user_id")),
                             it.getString(it.getColumnIndexOrThrow("conversation_id")),
                             FixerSessionStore.decryptLocal(it.getString(it.getColumnIndexOrThrow("body"))),
-                            it.getLong(it.getColumnIndexOrThrow("created_at"))
+                            it.getLong(it.getColumnIndexOrThrow("created_at")),
+                            it.getString(it.getColumnIndexOrThrow("failure_reason"))
                         )
                     )
                 }
             }
         }
+    }
+
+    fun markFailed(clientMessageId: String, reason: String) {
+        val values = ContentValues().apply { put("failure_reason", reason.take(160)) }
+        writableDatabase.update("pending_messages", values, "client_message_id = ?", arrayOf(clientMessageId))
+    }
+
+    fun clearFailure(clientMessageId: String) {
+        val values = ContentValues().apply { putNull("failure_reason") }
+        writableDatabase.update("pending_messages", values, "client_message_id = ?", arrayOf(clientMessageId))
     }
 
     fun remove(clientMessageId: String) {
