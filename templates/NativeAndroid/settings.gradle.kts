@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "NativeStarter"
+rootProject.name = "FIXER"
 include(":app")
