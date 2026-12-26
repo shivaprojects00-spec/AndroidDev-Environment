@@ -24,7 +24,7 @@ from app.main import app
 from app.database import Base, SessionLocal, engine
 from app.models import Conversation
 from app.shard_models import Message, MessageReaction, ShardBase
-from app.storage import init_message_shards, select_shard_id, shard_ids, shard_session, new_message_id
+from app.storage import init_message_shards, select_shard_id, shard_ids, shard_session, new_message_id, choose_shard_for_new_conversation
 from app.cleanup import cleanup_expired_messages
 
 Base.metadata.drop_all(bind=engine)
@@ -359,3 +359,57 @@ def test_messages_are_stored_with_twenty_day_expiry_and_cleanup_removes_expired_
     assert result["reactions_deleted"] == 1
     with shard_session(shard_id) as shard_db:
         assert shard_db.get(Message, message_id) is None
+
+
+
+def test_each_message_has_one_shard_copy_and_twenty_day_expiry(monkeypatch):
+    _, sender = register("SingleCopySender")
+    _, recipient = register("SingleCopyRecipient")
+    conversation_id = client.post(
+        "/conversations", json={"username": "SingleCopyRecipient"}, headers=sender
+    ).json()["conversation_id"]
+    response = client.post(
+        f"/conversations/{conversation_id}/messages",
+        json={"client_message_id": "single-copy-message-0001", "body": "Only one stored copy"},
+        headers=sender,
+    )
+    assert response.status_code == 201
+    message_id = response.json()["message"]["id"]
+    shard_id = message_id.split("_", 1)[0]
+    assert shard_id in shard_ids()
+    now = datetime.now(timezone.utc)
+    with shard_session(shard_id) as owner_db:
+        stored = owner_db.get(Message, message_id)
+        assert stored is not None
+        remaining = stored.expires_at
+        if remaining.tzinfo is None:
+            remaining = remaining.replace(tzinfo=timezone.utc)
+        assert timedelta(days=19) < remaining - now < timedelta(days=21)
+    for other_shard in shard_ids():
+        if other_shard == shard_id:
+            continue
+        with shard_session(other_shard) as other_db:
+            assert other_db.get(Message, message_id) is None
+
+
+def test_new_conversation_allocator_skips_full_or_unavailable_shards(monkeypatch):
+    configured = shard_ids()
+    if len(configured) < 2:
+        pytest.skip("Two configured shards are needed to verify allocator fallback")
+    import app.storage as storage_module
+    probe_id = "fallback-allocation-probe"
+    ranked = sorted(
+        configured,
+        key=lambda shard_id: __import__("hashlib").sha256(
+            f"{probe_id}:{shard_id}".encode("utf-8")
+        ).digest(),
+        reverse=True,
+    )
+    def fake_stat(shard_id):
+        if shard_id == ranked[0]:
+            return {"available": True, "storage_bytes": 900, "limit_bytes": 1000,
+                    "accepting_new_conversations": False}
+        return {"available": True, "storage_bytes": 100, "limit_bytes": 1000,
+                "accepting_new_conversations": True}
+    monkeypatch.setattr(storage_module, "get_shard_storage_stat", fake_stat)
+    assert choose_shard_for_new_conversation(probe_id) == ranked[1]
