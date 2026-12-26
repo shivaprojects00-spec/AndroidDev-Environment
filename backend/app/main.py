@@ -284,7 +284,7 @@ def delete_message(message_id: str, me: User = Depends(current_user), db: Sessio
     member_or_404(db, message.conversation_id, me.id)
     if message.sender_user_id != me.id:
         raise HTTPException(status_code=403, detail="Only the sender can delete this message")
-    message.body = ""
+    message.body = "[deleted]"
     message.deleted_at = datetime.now(timezone.utc)
     db.commit()
     return {"status": "deleted", "message_id": message.id}
