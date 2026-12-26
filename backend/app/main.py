@@ -4,7 +4,7 @@ import secrets
 
 from fastapi import Depends, FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import and_, or_, select, text
+from sqlalchemy import and_, delete, func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -140,6 +140,13 @@ def create_device_challenge(purpose: str, payload: DeviceChallengeIn, db: Sessio
     if not validate_device_public_key(payload.public_key):
         raise HTTPException(status_code=422, detail="A valid P-256 Android device public key is required")
     fingerprint = device_fingerprint(payload.public_key)
+    now = datetime.now(timezone.utc)
+    db.execute(delete(AuthChallenge).where(AuthChallenge.expires_at <= now))
+    pending_count = db.scalar(select(func.count(AuthChallenge.id)).where(
+        AuthChallenge.username_normalized == normalized,
+        AuthChallenge.consumed_at.is_(None), AuthChallenge.expires_at > now)) or 0
+    if pending_count >= 5:
+        raise HTTPException(status_code=429, detail="Too many pending challenges. Wait a moment and try again.")
     user = db.scalar(select(User).where(User.username_normalized == normalized))
     if purpose == "register" and user is not None:
         raise HTTPException(status_code=409, detail="Username is already taken")
@@ -185,7 +192,7 @@ def register_device(payload: DeviceProofIn, db: Session = Depends(get_db)):
         db.flush()
         db.add(DeviceCredential(user_id=user.id, public_key=challenge.public_key,
                                 fingerprint=device_fingerprint(challenge.public_key)))
-        challenge.consumed_at = datetime.now(timezone.utc)
+        db.delete(challenge)
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -210,7 +217,7 @@ def login_device(payload: DeviceProofIn, db: Session = Depends(get_db)):
         DeviceCredential.revoked_at.is_(None)))
     if device is None or device.public_key != challenge.public_key:
         raise HTTPException(status_code=401, detail="Device credential is not active")
-    challenge.consumed_at = datetime.now(timezone.utc)
+    db.delete(challenge)
     db.commit()
     return {"access_token": create_access_token(user.id, fingerprint), "token_type": "bearer",
             "user": {"id": user.id, "username": user.username}}
@@ -233,7 +240,7 @@ def recover_device(payload: DeviceRecoverIn, db: Session = Depends(get_db)):
                             fingerprint=device_fingerprint(challenge.public_key)))
     new_key = new_recovery_key()
     user.recovery_key_hash = hash_secret(new_key)
-    challenge.consumed_at = now
+    db.delete(challenge)
     db.commit()
     return {"status": "device_recovered", "recovery_key": new_key,
             "recovery_key_notice": "Old devices were revoked. Save this new recovery key.",
