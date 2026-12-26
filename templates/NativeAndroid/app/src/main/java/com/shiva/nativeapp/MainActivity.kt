@@ -172,10 +172,16 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
      }
      TextButton(onClick = { scope.launch { task { refreshInbox(session!!) } } }) { Text("Refresh") }
      TextButton(onClick = {
-      FixerOutboxScheduler.cancel(ctx)
-      FixerSessionStore.clear(ctx)
-      session = null
-      inbox = emptyList()
+      scope.launch {
+       task {
+        val current = session!!
+        withContext(Dispatchers.IO) { FixerApi.clearPushToken(current.baseUrl, current.token) }
+        FixerOutboxScheduler.cancel(ctx)
+        FixerSessionStore.clear(ctx)
+        session = null
+        inbox = emptyList()
+       }
+      }
      }) { Text("Logout") }
     }
 
