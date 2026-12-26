@@ -1,6 +1,6 @@
 """Run the FIXER 20-day rolling message-retention cleanup."""
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import delete, select
 
@@ -59,7 +59,7 @@ def cleanup_expired_messages(batch_size: int = 500, now: datetime | None = None)
 
     with SessionLocal() as db:
         old_conversations = db.scalars(
-            select(Conversation).where(Conversation.created_at <= cutoff)
+            select(Conversation).where(Conversation.created_at <= cutoff - timedelta(days=20))
         ).all()
         for conversation in old_conversations:
             shard_result = by_shard.get(conversation.storage_shard, {})
