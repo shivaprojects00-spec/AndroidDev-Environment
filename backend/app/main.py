@@ -245,6 +245,17 @@ def block_user(target_id: str, me: User = Depends(current_user), db: Session = D
     return {"status": "blocked"}
 
 
+@app.get("/users/blocks")
+def list_blocked_users(me: User = Depends(current_user), db: Session = Depends(get_db)):
+    rows = db.execute(
+        select(UserBlock.blocked_id, User.username)
+        .join(User, User.id == UserBlock.blocked_id)
+        .where(UserBlock.blocker_id == me.id)
+        .order_by(User.username_normalized)
+    ).all()
+    return {"blocked_users": [{"id": row.blocked_id, "username": row.username} for row in rows]}
+
+
 @app.delete("/users/{target_id}/block")
 def unblock_user(target_id: str, me: User = Depends(current_user), db: Session = Depends(get_db)):
     block = db.scalar(select(UserBlock).where(UserBlock.blocker_id == me.id, UserBlock.blocked_id == target_id))
