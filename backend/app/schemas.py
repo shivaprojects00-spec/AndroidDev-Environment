@@ -33,3 +33,14 @@ class ReportIn(BaseModel):
 
 class ReactionIn(BaseModel):
     emoji: str = Field(min_length=1, max_length=16)
+
+
+class MessageEditIn(BaseModel):
+    body: str = Field(min_length=1, max_length=10000)
+
+    @field_validator("body")
+    @classmethod
+    def edit_body_must_not_be_whitespace(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Message cannot be empty")
+        return value
