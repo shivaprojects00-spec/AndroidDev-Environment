@@ -21,7 +21,7 @@ class FixerOutboxWorker(
         val session = FixerSessionStore.load(applicationContext) ?: return Result.failure()
         val outbox = FixerOutbox(applicationContext)
         return try {
-            val pending = withContext(Dispatchers.IO) { outbox.pending() }
+            val pending = withContext(Dispatchers.IO) { outbox.pending(session.userId) }
             for (message in pending) {
                 try {
                     withContext(Dispatchers.IO) {
