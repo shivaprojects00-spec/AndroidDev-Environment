@@ -505,71 +505,107 @@ def report_user(target_id: str, payload: ReportIn, me: User = Depends(current_us
 
 @app.post("/messages/{message_id}/delivered")
 async def mark_delivered(message_id: str, me: User = Depends(current_user), db: Session = Depends(get_db)):
-    message = db.get(Message, message_id)
-    if message is None:
+    shard_id = shard_id_from_message_id(message_id)
+    if shard_id is None:
         raise HTTPException(status_code=404, detail="Message not found")
-    member_or_404(db, message.conversation_id, me.id)
-    if message.sender_user_id == me.id:
-        raise HTTPException(status_code=403, detail="Sender cannot acknowledge own message")
-    changed = message.delivered_at is None
-    if changed:
-        message.delivered_at = datetime.now(timezone.utc)
-        db.commit()
-        await connections.send_user(message.sender_user_id, {"type": "message.delivered", "message_id": message.id})
-    return {"status": "delivered", "message_id": message.id, "changed": changed}
+    try:
+        with shard_session(shard_id) as shard_db:
+            message = shard_db.get(Message, message_id)
+            if message is None:
+                raise HTTPException(status_code=404, detail="Message not found")
+            member_or_404(db, message.conversation_id, me.id)
+            if message.sender_user_id == me.id:
+                raise HTTPException(status_code=403, detail="Sender cannot acknowledge own message")
+            changed = message.delivered_at is None
+            if changed:
+                message.delivered_at = datetime.now(timezone.utc)
+                shard_db.commit()
+                await connections.send_user(message.sender_user_id, {"type": "message.delivered", "message_id": message.id})
+            return {"status": "delivered", "message_id": message.id, "changed": changed}
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=503, detail="Message storage is temporarily unavailable")
 
 
 @app.post("/messages/{message_id}/read")
 async def mark_read(message_id: str, me: User = Depends(current_user), db: Session = Depends(get_db)):
-    message = db.get(Message, message_id)
-    if message is None:
+    shard_id = shard_id_from_message_id(message_id)
+    if shard_id is None:
         raise HTTPException(status_code=404, detail="Message not found")
-    member_or_404(db, message.conversation_id, me.id)
-    if message.sender_user_id == me.id:
-        raise HTTPException(status_code=403, detail="Sender cannot acknowledge own message")
-    now = datetime.now(timezone.utc)
-    changed = message.read_at is None
-    if message.delivered_at is None:
-        message.delivered_at = now
-    if changed:
-        message.read_at = now
-        db.commit()
-        await connections.send_user(message.sender_user_id, {"type": "message.read", "message_id": message.id})
-    return {"status": "read", "message_id": message.id, "changed": changed}
+    try:
+        with shard_session(shard_id) as shard_db:
+            message = shard_db.get(Message, message_id)
+            if message is None:
+                raise HTTPException(status_code=404, detail="Message not found")
+            member_or_404(db, message.conversation_id, me.id)
+            if message.sender_user_id == me.id:
+                raise HTTPException(status_code=403, detail="Sender cannot acknowledge own message")
+            now = datetime.now(timezone.utc)
+            changed = message.read_at is None
+            if message.delivered_at is None:
+                message.delivered_at = now
+            if changed:
+                message.read_at = now
+                shard_db.commit()
+                await connections.send_user(message.sender_user_id, {"type": "message.read", "message_id": message.id})
+            return {"status": "read", "message_id": message.id, "changed": changed}
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=503, detail="Message storage is temporarily unavailable")
 
 
 @app.patch("/messages/{message_id}")
 def edit_message(message_id: str, payload: MessageEditIn, me: User = Depends(current_user), db: Session = Depends(get_db)):
-    message = db.get(Message, message_id)
-    if message is None or message.deleted_at is not None:
+    shard_id = shard_id_from_message_id(message_id)
+    if shard_id is None:
         raise HTTPException(status_code=404, detail="Message not found")
-    member_or_404(db, message.conversation_id, me.id)
-    if message.sender_user_id != me.id:
-        raise HTTPException(status_code=403, detail="Only the sender can edit this message")
-    created = message.created_at
-    if created.tzinfo is None:
-        created = created.replace(tzinfo=timezone.utc)
-    if datetime.now(timezone.utc) - created > timedelta(minutes=15):
-        raise HTTPException(status_code=409, detail="Edit window has expired")
-    message.body = payload.body
-    message.edited_at = datetime.now(timezone.utc)
-    db.commit()
-    db.refresh(message)
-    return {"message": serialize_message(message)}
+    try:
+        with shard_session(shard_id) as shard_db:
+            message = shard_db.get(Message, message_id)
+            if message is None or message.deleted_at is not None:
+                raise HTTPException(status_code=404, detail="Message not found")
+            member_or_404(db, message.conversation_id, me.id)
+            if message.sender_user_id != me.id:
+                raise HTTPException(status_code=403, detail="Only the sender can edit this message")
+            created = message.created_at
+            if created.tzinfo is None:
+                created = created.replace(tzinfo=timezone.utc)
+            if datetime.now(timezone.utc) - created > timedelta(minutes=15):
+                raise HTTPException(status_code=409, detail="Edit window has expired")
+            message.body = payload.body
+            message.edited_at = datetime.now(timezone.utc)
+            shard_db.commit()
+            shard_db.refresh(message)
+            return {"message": serialize_message(message)}
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=503, detail="Message storage is temporarily unavailable")
 
 
 @app.delete("/messages/{message_id}")
 def delete_message(message_id: str, me: User = Depends(current_user), db: Session = Depends(get_db)):
-    message = db.get(Message, message_id)
-    if message is None or message.deleted_at is not None:
+    shard_id = shard_id_from_message_id(message_id)
+    if shard_id is None:
         raise HTTPException(status_code=404, detail="Message not found")
-    member_or_404(db, message.conversation_id, me.id)
-    if message.sender_user_id != me.id:
-        raise HTTPException(status_code=403, detail="Only the sender can delete this message")
-    message.body = "[deleted]"
-    message.deleted_at = datetime.now(timezone.utc)
-    db.commit()
-    return {"status": "deleted", "message_id": message.id}
+    try:
+        with shard_session(shard_id) as shard_db:
+            message = shard_db.get(Message, message_id)
+            if message is None or message.deleted_at is not None:
+                raise HTTPException(status_code=404, detail="Message not found")
+            member_or_404(db, message.conversation_id, me.id)
+            if message.sender_user_id != me.id:
+                raise HTTPException(status_code=403, detail="Only the sender can delete this message")
+            message.body = "[deleted]"
+            message.deleted_at = datetime.now(timezone.utc)
+            shard_db.commit()
+            return {"status": "deleted", "message_id": message.id}
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=503, detail="Message storage is temporarily unavailable")
 
 
 @app.post("/messages/{message_id}/reactions")
