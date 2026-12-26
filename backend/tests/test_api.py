@@ -1,6 +1,9 @@
 import os
 import tempfile
 
+import pytest
+from starlette.websockets import WebSocketDisconnect
+
 DB_FILE = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
 DB_FILE.close()
 os.environ["DATABASE_URL"] = "sqlite:///" + DB_FILE.name
@@ -124,3 +127,11 @@ def test_websocket_delivers_messages_and_read_receipts():
             read_event = sender_socket.receive_json()
             assert read_event == {"type": "message.read", "message_id": message_id}
             assert bob_data["user"]["id"] != alice_data["user"]["id"]
+
+
+
+def test_websocket_rejects_missing_authentication():
+    with pytest.raises(WebSocketDisconnect) as disconnected:
+        with client.websocket_connect("/ws") as socket:
+            socket.receive_json()
+    assert disconnected.value.code == 4401
