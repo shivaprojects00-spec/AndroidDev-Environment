@@ -4,7 +4,8 @@ FastAPI service for FIXER accounts and one-to-one messaging.
 
 ## Implemented API
 
-- `GET /health` — API process health.
+- `GET /health` — API and database readiness check.
+- `WS /ws` — authenticated live event stream (send the bearer token in the Authorization header).
 - `POST /auth/register` — case-insensitive unique username, password, one-time recovery key.
 - `POST /auth/login` — bearer access token.
 - `POST /auth/recover` — password reset using recovery key.
@@ -27,7 +28,7 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000
 
 API docs: `http://127.0.0.1:8000/docs`.
 
-Default database is SQLite at `backend/fixer.db`. Set `DATABASE_URL` for PostgreSQL and a strong random `FIXER_JWT_SECRET` before deployment. The built-in development secret must never be used in production.
+Default database is SQLite at `backend/fixer.db`. Set `DATABASE_URL` for PostgreSQL (Neon connection URLs are supported) and a strong random `FIXER_JWT_SECRET` before deployment. The built-in development secret must never be used in production.
 
 ## Tests
 
@@ -37,8 +38,9 @@ python -m pytest -q
 
 ## Release limitations
 
-- Android app is not connected to this API yet.
-- Real-time WebSocket fan-out, delivered/read receipts, durable Android outbox, end-to-end encryption, rate limiting, account deletion and reviewed database migrations remain to be implemented and tested.
+- Android account and chat screens use this API; the Android client now opens an authenticated WebSocket and reconnects after a dropped connection.
+- WebSocket fan-out currently runs in one API process; multi-instance deployments need shared pub/sub.
+- Durable offline outbox, push notifications, end-to-end encryption, rate limiting, account deletion and reviewed database migrations remain to be implemented and tested.
 - Startup creates tables for MVP convenience; production must use versioned migrations and a backup/restore drill.
 - Recovery keys are returned once and stored only as Argon2 hashes.
 - Automatic SMS fallback is not promised; Android SMS sending is restricted and depends on cellular service and policy compliance.
