@@ -23,12 +23,6 @@ app = FastAPI(title="FIXER API", description="Account and messaging API for FIXE
 bearer = HTTPBearer(auto_error=False)
 
 
-@app.on_event("startup")
-def initialize_database() -> None:
-    # MVP bootstrap only. Replace with reviewed, versioned migrations before production.
-    Base.metadata.create_all(bind=engine)
-
-
 def current_user(credentials: HTTPAuthorizationCredentials | None = Depends(bearer), db: Session = Depends(get_db)) -> User:
     if credentials is None:
         raise HTTPException(status_code=401, detail="Authentication required")
@@ -64,7 +58,9 @@ def serialize_message(message: Message) -> dict:
         "body": "" if message.deleted_at else message.body,
         "created_at": message.created_at.isoformat(),
         "edited_at": message.edited_at.isoformat() if message.edited_at else None,
-        "deleted": message.deleted_at is not None,\n        "delivered_at": message.delivered_at.isoformat() if message.delivered_at else None,\n        "read_at": message.read_at.isoformat() if message.read_at else None,
+        "deleted": message.deleted_at is not None,
+        "delivered_at": message.delivered_at.isoformat() if message.delivered_at else None,
+        "read_at": message.read_at.isoformat() if message.read_at else None,
     }
 
 
