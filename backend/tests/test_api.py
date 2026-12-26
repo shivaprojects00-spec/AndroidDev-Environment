@@ -66,8 +66,17 @@ def test_block_report_and_blocked_messaging():
     _, carol = register("Carol")
     david, _ = register("David")
     user_id = david["user"]["id"]
+    existing = client.post("/conversations", json={"username": "David"}, headers=carol)
+    assert existing.status_code == 201
+    conversation_id = existing.json()["conversation_id"]
     assert client.post(f"/users/{user_id}/block", headers=carol).status_code == 200
     assert client.post("/conversations", json={"username": "David"}, headers=carol).status_code == 403
+    blocked_send = client.post(
+        f"/conversations/{conversation_id}/messages",
+        json={"client_message_id": "blocked-message-0001", "body": "Should not send"},
+        headers=carol,
+    )
+    assert blocked_send.status_code == 403
     assert client.post(f"/users/{user_id}/report", json={"reason": "Spam messages"}, headers=carol).status_code == 201
     assert client.delete(f"/users/{user_id}/block", headers=carol).status_code == 200
 
