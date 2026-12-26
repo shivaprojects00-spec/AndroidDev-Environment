@@ -242,6 +242,7 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
    var draft by remember(active?.id) { mutableStateOf("") }
    var moreMenuExpanded by remember(active?.id) { mutableStateOf(false) }
    var showReportDialog by remember(active?.id) { mutableStateOf(false) }
+   var showBlockConfirm by remember(active?.id) { mutableStateOf(false) }
    var reportReason by remember(active?.id) { mutableStateOf("") }
    val isPeerBlocked = active!!.peerId in blockedIds
    val messageListState = rememberLazyListState()
@@ -267,17 +268,18 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
         text = { Text(if (isPeerBlocked) "Unblock user" else "Block user") },
         onClick = {
          moreMenuExpanded = false
-         scope.launch {
-          task {
-           val current = session!!
-           val peerId = active!!.peerId
-           withContext(Dispatchers.IO) {
-            if (isPeerBlocked) FixerApi.unblockUser(current.baseUrl,current.token,peerId)
-            else FixerApi.blockUser(current.baseUrl,current.token,peerId)
+         if (isPeerBlocked) {
+          scope.launch {
+           task {
+            val current = session!!
+            val peerId = active!!.peerId
+            withContext(Dispatchers.IO) { FixerApi.unblockUser(current.baseUrl,current.token,peerId) }
+            blockedIds = blockedIds - peerId
+            info = "User unblocked."
            }
-           blockedIds = if (isPeerBlocked) blockedIds - peerId else blockedIds + peerId
-           info = if (isPeerBlocked) "User unblocked." else "User blocked. Messaging is disabled."
           }
+         } else {
+          showBlockConfirm = true
          }
         }
        )
@@ -330,6 +332,29 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
      }
     }
 
+    if (showBlockConfirm) {
+     AlertDialog(
+      onDismissRequest = { showBlockConfirm = false },
+      title = { Text("Block ${active!!.peer}?") },
+      text = { Text("You will not be able to send messages to this user. You can unblock them later.") },
+      confirmButton = {
+       TextButton(onClick = {
+        showBlockConfirm = false
+        scope.launch {
+         task {
+          val current = session!!
+          val peerId = active!!.peerId
+          withContext(Dispatchers.IO) { FixerApi.blockUser(current.baseUrl,current.token,peerId) }
+          blockedIds = blockedIds + peerId
+          info = "User blocked. Messaging is disabled."
+         }
+        }
+       }) { Text("Block") }
+      },
+      dismissButton = { TextButton(onClick = { showBlockConfirm = false }) { Text("Cancel") } }
+     )
+    }
+
     if (showReportDialog) {
      AlertDialog(
       onDismissRequest = { showReportDialog = false },
@@ -347,7 +372,7 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
       },
       confirmButton = {
        TextButton(
-        enabled = reportReason.isNotBlank() && !busy,
+        enabled = reportReason.trim().length >= 3 && !busy,
         onClick = {
          val reason = reportReason.trim()
          showReportDialog = false
