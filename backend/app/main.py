@@ -47,7 +47,6 @@ async def lifespan(_app: FastAPI):
         if "storage_shard" not in columns:
             with engine.begin() as connection:
                 connection.execute(text("ALTER TABLE conversations ADD COLUMN storage_shard VARCHAR(16) NOT NULL DEFAULT 's0'"))
-    await asyncio.to_thread(cleanup_expired_messages)
     retention_task = asyncio.create_task(_retention_worker())
     try:
         yield
