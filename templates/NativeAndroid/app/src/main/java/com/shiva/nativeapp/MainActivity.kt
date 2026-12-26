@@ -46,7 +46,7 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
  var session by remember{mutableStateOf(FixerSessionStore.load(ctx))}
  var showSplash by remember{mutableStateOf(true)}
  LaunchedEffect(Unit){delay(1200);showSplash=false}
- var mode by remember{mutableStateOf("Login")};var base by remember{mutableStateOf(FixerSessionStore.lastBaseUrl(ctx).ifBlank { "http://127.0.0.1:8000" })};var user by remember{mutableStateOf("")};var pass by remember{mutableStateOf("")};var recovery by remember{mutableStateOf("")};var newPass by remember{mutableStateOf("")}
+ var mode by remember{mutableStateOf("Continue")};var base by remember{mutableStateOf(FixerSessionStore.lastBaseUrl(ctx).ifBlank { "http://127.0.0.1:8000" })};var user by remember{mutableStateOf("")};var recovery by remember{mutableStateOf("")}
  var busy by remember{mutableStateOf(false)};var error by remember{mutableStateOf("")};var info by remember{mutableStateOf("")};var recoveryKey by remember{mutableStateOf("")}
  var inbox by remember{mutableStateOf(emptyList<FixerConversation>())};var blockedIds by remember{mutableStateOf(emptySet<String>())};var query by remember{mutableStateOf("")};var results by remember{mutableStateOf(emptyList<FixerPeer>())};var active by remember{mutableStateOf<FixerConversation?>(null)};var messages by remember{mutableStateOf(emptyList<FixerMessage>())};var myId by remember{mutableStateOf(session?.userId.orEmpty())}
  val realtime = remember { FixerRealtime() }
@@ -58,7 +58,7 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
   error = "Session expired. Sign in again to continue."
  }
  val latestActive by rememberUpdatedState(active)
- suspend fun task(block:suspend()->Unit){busy=true;error="";try{block()}catch(e:Exception){if(e is FixerApiException && e.statusCode==401)expireSession() else error=e.message?:"Something went wrong"}finally{busy=false}}
+ suspend fun task(block:suspend()->Unit){busy=true;error="";try{block()}catch(e:Exception){if(e is FixerApiException && e.statusCode==401 && session!=null)expireSession() else error=e.message?:"Something went wrong"}finally{busy=false}}
  suspend fun refreshInbox(s:FixerSession){inbox=withContext(Dispatchers.IO){FixerApi.conversations(s.baseUrl,s.token)}}
  suspend fun refreshMessages(s:FixerSession,c:FixerConversation){
   val serverMessages=withContext(Dispatchers.IO){FixerApi.messages(s.baseUrl,s.token,c.id)}
@@ -117,21 +117,36 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
   if(showSplash){Box(Modifier.fillMaxSize().background(Color.White),contentAlignment=Alignment.Center){Image(painterResource(R.drawable.fixer_logo),"FIXER logo",Modifier.fillMaxWidth().padding(horizontal=18.dp),contentScale=ContentScale.Fit)}}else if(session==null){
    Column(Modifier.fillMaxSize().background(Page).padding(22.dp),verticalArrangement=Arrangement.Center){
     Text("FIXER",fontSize=32.sp,fontWeight=FontWeight.ExtraBold,color=Ink);Text("Some conversations deserve another chance.",color=Muted,fontSize=12.sp)
-    Spacer(Modifier.height(24.dp));Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){listOf("Login","Create account","Recover").forEach{FilterChip(mode==it,{mode=it},label={Text(it)})}}
+    Spacer(Modifier.height(24.dp))
+    Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){
+     listOf("Continue","Create username","Recover").forEach{FilterChip(mode==it,{mode=it},label={Text(it)})}
+    }
     OutlinedTextField(base,{base=it},Modifier.fillMaxWidth(),label={Text("FIXER API URL (HTTPS, or localhost for Termux testing)")},singleLine=true)
     OutlinedTextField(user,{user=sanitizeFixerUsername(it)},Modifier.fillMaxWidth(),label={Text("Unique username")},singleLine=true)
-    if(mode=="Recover"){OutlinedTextField(recovery,{recovery=it.take(128)},Modifier.fillMaxWidth(),label={Text("Recovery key")},singleLine=true);OutlinedTextField(newPass,{newPass=it.take(128)},Modifier.fillMaxWidth(),label={Text("New password (10+ characters)")},visualTransformation=PasswordVisualTransformation())}
-    else OutlinedTextField(pass,{pass=it.take(128)},Modifier.fillMaxWidth(),label={Text("Password (10+ characters)")},visualTransformation=PasswordVisualTransformation(),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),singleLine=true)
-    Spacer(Modifier.height(12.dp));Button(onClick={scope.launch{task{
-     if(mode=="Recover"){withContext(Dispatchers.IO){FixerApi.recover(base,user,recovery,newPass)};info="Password updated. Sign in now."}
-     else{val data=withContext(Dispatchers.IO){if(mode=="Login")FixerApi.login(base,user,pass)else FixerApi.register(base,user,pass)}
-      val token=data.getString("access_token");val u=data.getJSONObject("user").getString("username");myId=data.getJSONObject("user").getString("id")
-      FixerSessionStore.save(ctx,base,u,myId,token);session=FixerSession(base.trimEnd('/'),u,myId,token)
-      if(mode=="Create account")recoveryKey=data.getString("recovery_key")
+    if(mode=="Recover"){
+     OutlinedTextField(recovery,{recovery=it.take(128)},Modifier.fillMaxWidth(),label={Text("One-time recovery key")},singleLine=true)
+    }
+    Spacer(Modifier.height(12.dp))
+    Button(onClick={scope.launch{task{
+     val data=withContext(Dispatchers.IO){
+      when(mode){
+       "Create username"->FixerApi.registerDevice(base,user)
+       "Recover"->FixerApi.recoverDevice(base,user,recovery)
+       else->FixerApi.loginDevice(base,user)
+      }
      }
-    } }},enabled=!busy&&isValidFixerBaseUrl(base)&&user.length>=3&&(if(mode=="Recover")recovery.isNotBlank()&&newPass.length>=10 else pass.length>=10),modifier=Modifier.fillMaxWidth()){Text(if(busy)"Please wait…" else mode)}
-    if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error);if(info.isNotBlank())Text(info,color=Purple)
-    Text("No phone, email or Google login required. Save your recovery key safely.",color=Muted,fontSize=11.sp)
+     val token=data.getString("access_token")
+     val u=data.getJSONObject("user").getString("username")
+     myId=data.getJSONObject("user").getString("id")
+     FixerSessionStore.save(ctx,base,u,myId,token)
+     session=FixerSession(base.trimEnd('/'),u,myId,token)
+     if(mode=="Create username"||mode=="Recover")recoveryKey=data.optString("recovery_key")
+    }}},enabled=!busy&&isValidFixerBaseUrl(base)&&user.length>=3&&(mode!="Recover"||recovery.isNotBlank()),modifier=Modifier.fillMaxWidth()){
+     Text(if(busy)"Please wait…" else when(mode){"Create username"->"Create account";"Recover"->"Recover account";else->"Continue"})
+    }
+    if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)
+    if(info.isNotBlank())Text(info,color=Purple)
+    Text("No password, phone, email or Google login. Your device is secured silently. Save the one-time recovery key.",color=Muted,fontSize=11.sp)
    }
   } else if (active == null) {
    Column(Modifier.fillMaxSize().background(Page)) {
