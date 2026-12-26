@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.database import Base, SessionLocal, engine, get_db
 from app.models import AuthChallenge, Conversation, ConversationMember, DeviceCredential, Message, MessageReaction, User, UserBlock, UserReport
 from app.schemas import ConversationCreateIn, DeviceChallengeIn, DeviceProofIn, MessageCreateIn, MessageEditIn, ReactionIn, ReportIn
-from app.security import create_access_token, decode_access_token, device_fingerprint, hash_secret, new_recovery_key, verify_device_signature, verify_secret
+from app.security import create_access_token, decode_access_token, device_fingerprint, hash_secret, new_recovery_key, validate_device_public_key, verify_device_signature, verify_secret
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
@@ -133,6 +133,8 @@ def create_device_challenge(purpose: str, payload: DeviceChallengeIn, db: Sessio
     if purpose not in {"register", "login", "recover"}:
         raise HTTPException(status_code=404, detail="Unknown authentication purpose")
     normalized = payload.username.casefold()
+    if not validate_device_public_key(payload.public_key):
+        raise HTTPException(status_code=422, detail="A valid P-256 Android device public key is required")
     fingerprint = device_fingerprint(payload.public_key)
     user = db.scalar(select(User).where(User.username_normalized == normalized))
     if purpose == "register" and user is not None:
