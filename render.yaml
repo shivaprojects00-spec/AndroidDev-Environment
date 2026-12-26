@@ -12,6 +12,8 @@ services:
     envVars:
       - key: DATABASE_URL
         sync: false
+      - key: FIXER_MESSAGE_SHARDS
+        sync: false
       - key: FIXER_JWT_SECRET
         generateValue: true
       - key: FIXER_ACCESS_TOKEN_MINUTES
