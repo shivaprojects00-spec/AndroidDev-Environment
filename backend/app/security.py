@@ -45,3 +45,29 @@ def decode_access_token(token: str) -> str | None:
 def new_recovery_key() -> str:
     # Displayed once at account creation; only its Argon2 hash is stored.
     return "FIXER-" + secrets.token_urlsafe(24)
+
+
+def verify_device_signature(public_key_b64: str, message: str, signature_b64: str) -> bool:
+    """Verify a SHA-256 ECDSA signature from an Android Keystore P-256 key."""
+    import base64
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    try:
+        public_bytes = base64.b64decode(public_key_b64, validate=True)
+        signature = base64.b64decode(signature_b64, validate=True)
+        public_key = serialization.load_der_public_key(public_bytes)
+        if not isinstance(public_key, ec.EllipticCurvePublicKey):
+            return False
+        if not isinstance(public_key.curve, ec.SECP256R1):
+            return False
+        public_key.verify(signature, message.encode("utf-8"), ec.ECDSA(hashes.SHA256()))
+        return True
+    except Exception:
+        return False
+
+
+def device_fingerprint(public_key_b64: str) -> str:
+    import base64
+    import hashlib
+    return hashlib.sha256(base64.b64decode(public_key_b64, validate=True)).hexdigest()
