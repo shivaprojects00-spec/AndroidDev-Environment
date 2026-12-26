@@ -83,6 +83,7 @@ def test_block_report_and_blocked_messaging():
     assert blocked_send.status_code == 403
     assert client.post(f"/users/{user_id}/report", json={"reason": "Spam messages"}, headers=carol).status_code == 201
     assert client.delete(f"/users/{user_id}/block", headers=carol).status_code == 200
+    assert client.get("/users/blocks", headers=carol).json()["blocked_users"] == []
 
 
 def test_auth_required_and_invalid_payloads():
