@@ -73,6 +73,7 @@ def test_block_report_and_blocked_messaging():
     blocked_list = client.get("/users/blocks", headers=carol)
     assert blocked_list.status_code == 200
     assert blocked_list.json()["blocked_users"] == [{"id": user_id, "username": "David"}]
+    assert client.get("/users/blocks", headers=david).json()["blocked_users"] == []
     assert client.post("/conversations", json={"username": "David"}, headers=carol).status_code == 403
     blocked_send = client.post(
         f"/conversations/{conversation_id}/messages",
