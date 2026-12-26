@@ -23,6 +23,10 @@ class FixerOutboxWorker(
         return try {
             val pending = withContext(Dispatchers.IO) { outbox.pending(session.userId) }
             for (message in pending) {
+                // A permanent server rejection stays visible until the user retries or removes it.
+                // Do not silently retry it on every later outbox run.
+                if (message.failureReason != null) continue
+
                 try {
                     withContext(Dispatchers.IO) {
                         FixerApi.send(
@@ -40,7 +44,7 @@ class FixerOutboxWorker(
                         withContext(Dispatchers.IO) {
                             outbox.markFailed(message.clientMessageId, e.message ?: "Server rejected this message")
                         }
-                        return Result.success()
+                        continue
                     } else {
                         return Result.retry()
                     }
