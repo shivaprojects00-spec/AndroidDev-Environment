@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from sqlalchemy import delete, select
 
 from app.database import SessionLocal
-from app.models import AuthChallenge
+from app.models import AuthChallenge, Conversation, ConversationMember
 from app.shard_models import Message, MessageReaction
 from app.storage import shard_ids, shard_session
 
@@ -16,6 +16,7 @@ def cleanup_expired_messages(batch_size: int = 500, now: datetime | None = None)
     cutoff = now or datetime.now(timezone.utc)
     removed_messages = 0
     removed_reactions = 0
+    removed_conversations = 0
     by_shard = {}
 
     for shard_id in shard_ids():
@@ -57,6 +58,27 @@ def cleanup_expired_messages(batch_size: int = 500, now: datetime | None = None)
         removed_reactions += shard_reactions
 
     with SessionLocal() as db:
+        old_conversations = db.scalars(
+            select(Conversation).where(Conversation.created_at <= cutoff)
+        ).all()
+        for conversation in old_conversations:
+            shard_result = by_shard.get(conversation.storage_shard, {})
+            if not shard_result.get("available", False):
+                continue
+            try:
+                with shard_session(conversation.storage_shard) as shard_db:
+                    has_messages = shard_db.scalar(
+                        select(Message.id).where(Message.conversation_id == conversation.id).limit(1)
+                    ) is not None
+                if not has_messages:
+                    db.execute(delete(ConversationMember).where(
+                        ConversationMember.conversation_id == conversation.id
+                    ))
+                    db.delete(conversation)
+                    removed_conversations += 1
+            except Exception:
+                # Never remove conversation metadata if its owning shard cannot be checked.
+                continue
         db.execute(delete(AuthChallenge).where(
             (AuthChallenge.expires_at <= cutoff) | (AuthChallenge.consumed_at.is_not(None))
         ))
@@ -66,6 +88,7 @@ def cleanup_expired_messages(batch_size: int = 500, now: datetime | None = None)
         "cutoff": cutoff.isoformat(),
         "messages_deleted": removed_messages,
         "reactions_deleted": removed_reactions,
+        "conversations_deleted": removed_conversations,
         "shards": by_shard,
         "shards_failed": [key for key, value in by_shard.items() if not value.get("available", False)],
     }
