@@ -20,7 +20,8 @@ object FixerSessionStore {
  private fun decrypt(v:String):String{val a=Base64.decode(v,Base64.NO_WRAP);val c=Cipher.getInstance("AES/GCM/NoPadding");c.init(Cipher.DECRYPT_MODE,key(),GCMParameterSpec(128,a.copyOfRange(0,12)));return String(c.doFinal(a.copyOfRange(12,a.size)),Charsets.UTF_8)}
  fun load(ctx:Context):FixerSession?{val p=ctx.getSharedPreferences(PREFS,Context.MODE_PRIVATE);val v=p.getString("token",null)?:return null;return try{FixerSession(p.getString("base","").orEmpty(),p.getString("user","").orEmpty(),p.getString("user_id","").orEmpty(),decrypt(v))}catch(_:Exception){clear(ctx);null}}
  fun save(ctx:Context,b:String,u:String,id:String,t:String){ctx.getSharedPreferences(PREFS,Context.MODE_PRIVATE).edit().putString("base",b.trim().trimEnd('/')).putString("user",u).putString("user_id",id).putString("token",encrypt(t)).apply()}
+ fun lastBaseUrl(ctx:Context):String=ctx.getSharedPreferences(PREFS,Context.MODE_PRIVATE).getString("base","").orEmpty()
  fun encryptLocal(value:String):String=encrypt(value)
  fun decryptLocal(value:String):String=decrypt(value)
- fun clear(ctx:Context){ctx.getSharedPreferences(PREFS,Context.MODE_PRIVATE).edit().clear().apply()}
+ fun clear(ctx:Context){ctx.getSharedPreferences(PREFS,Context.MODE_PRIVATE).edit().remove("token").remove("user").remove("user_id").apply()}
 }
