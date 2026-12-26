@@ -29,10 +29,14 @@ class FixerOutbox(context: Context) : SQLiteOpenHelper(
                 "body TEXT NOT NULL, " +
                 "created_at INTEGER NOT NULL)"
         )
-        db.execSQL("CREATE INDEX ix_pending_conversation ON pending_messages(conversation_id, created_at)")
+        db.execSQL("CREATE INDEX ix_pending_conversation ON pending_messages(user_id, conversation_id, created_at)")
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) {
+            db.execSQL("ALTER TABLE pending_messages ADD COLUMN user_id TEXT NOT NULL DEFAULT ''")
+        }
+    }
 
     fun enqueue(userId: String, conversationId: String, body: String, clientMessageId: String = UUID.randomUUID().toString().replace("-", "")): String {
         val values = ContentValues().apply {
