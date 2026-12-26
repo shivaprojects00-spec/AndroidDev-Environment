@@ -104,6 +104,19 @@ def test_device_registration_casefold_login_and_recovery():
     assert client.get("/users/search?q=sh", headers=headers).status_code == 401
 
 
+def test_pending_device_challenges_are_rate_limited():
+    public_key = public_key_text(ec.generate_private_key(ec.SECP256R1()))
+    for _ in range(5):
+        response = client.post("/auth/challenge/register", json={
+            "username": "LimitUser", "public_key": public_key,
+        })
+        assert response.status_code == 200
+    limited = client.post("/auth/challenge/register", json={
+        "username": "LimitUser", "public_key": public_key,
+    })
+    assert limited.status_code == 429
+
+
 def test_device_challenge_signature_is_one_time_and_bound_to_key():
     private_key = ec.generate_private_key(ec.SECP256R1())
     challenge_response, _ = signed_device_request("ReplayUser", "register", private_key)
