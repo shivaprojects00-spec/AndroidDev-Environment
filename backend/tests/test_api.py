@@ -18,28 +18,106 @@ Base.metadata.create_all(bind=engine)
 client = TestClient(app)
 
 
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+import base64
+
+DEVICE_KEYS = {}
+
+
+def public_key_text(private_key):
+    raw = private_key.public_key().public_bytes(
+        serialization.Encoding.DER,
+        serialization.PublicFormat.SubjectPublicKeyInfo,
+    )
+    return base64.b64encode(raw).decode("ascii")
+
+
+def signed_device_request(username: str, purpose: str, private_key):
+    public_key = public_key_text(private_key)
+    challenge_response = client.post(f"/auth/challenge/{purpose}", json={
+        "username": username, "public_key": public_key,
+    })
+    return challenge_response, public_key
+
+
 def register(username: str):
-    response = client.post("/auth/register", json={"username": username, "password": "correct-horse-battery"})
+    private_key = ec.generate_private_key(ec.SECP256R1())
+    challenge_response, public_key = signed_device_request(username, "register", private_key)
+    assert challenge_response.status_code == 200, challenge_response.text
+    challenge = challenge_response.json()
+    signature = private_key.sign(challenge["challenge"].encode(), ec.ECDSA(hashes.SHA256()))
+    response = client.post("/auth/register-device", json={
+        "challenge_id": challenge["challenge_id"],
+        "signature": base64.b64encode(signature).decode("ascii"),
+    })
     assert response.status_code == 201, response.text
     data = response.json()
+    DEVICE_KEYS[username.casefold()] = private_key
     return data, {"Authorization": "Bearer " + data["access_token"]}
+
+
+def login_device(username: str, private_key=None):
+    private_key = private_key or DEVICE_KEYS[username.casefold()]
+    challenge_response, _ = signed_device_request(username, "login", private_key)
+    if challenge_response.status_code != 200:
+        return challenge_response
+    challenge = challenge_response.json()
+    signature = private_key.sign(challenge["challenge"].encode(), ec.ECDSA(hashes.SHA256()))
+    return client.post("/auth/login-device", json={
+        "challenge_id": challenge["challenge_id"],
+        "signature": base64.b64encode(signature).decode("ascii"),
+    })
 
 
 def test_health():
     assert client.get("/health").json()["service"] == "fixer-api"
 
 
-def test_register_casefold_login_and_recovery():
+def test_device_registration_casefold_login_and_recovery():
     first, headers = register("Shiva")
     assert first["recovery_key"].startswith("FIXER-")
-    duplicate = client.post("/auth/register", json={"username": "SHIVA", "password": "correct-horse-battery"})
+    duplicate = client.post("/auth/challenge/register", json={
+        "username": "SHIVA", "public_key": public_key_text(ec.generate_private_key(ec.SECP256R1())),
+    })
     assert duplicate.status_code == 409
-    assert client.post("/auth/login", json={"username": "shiva", "password": "wrong-password"}).status_code == 401
-    assert client.post("/auth/login", json={"username": "shiva", "password": "correct-horse-battery"}).status_code == 200
-    recovery = client.post("/auth/recover", json={"username": "shiva", "recovery_key": first["recovery_key"], "new_password": "new-password-12345"})
-    assert recovery.status_code == 200
-    assert client.post("/auth/login", json={"username": "shiva", "password": "new-password-12345"}).status_code == 200
+    assert login_device("shiva").status_code == 200
+
+    wrong_key = ec.generate_private_key(ec.SECP256R1())
+    assert client.post("/auth/challenge/login", json={
+        "username": "shiva", "public_key": public_key_text(wrong_key),
+    }).status_code == 401
+
+    replacement_key = ec.generate_private_key(ec.SECP256R1())
+    recovery_challenge, _ = signed_device_request("shiva", "recover", replacement_key)
+    assert recovery_challenge.status_code == 200
+    challenge = recovery_challenge.json()
+    signature = replacement_key.sign(challenge["challenge"].encode(), ec.ECDSA(hashes.SHA256()))
+    recovered = client.post(
+        "/auth/recover-device?recovery_key=" + first["recovery_key"],
+        json={"challenge_id": challenge["challenge_id"], "signature": base64.b64encode(signature).decode("ascii")},
+    )
+    assert recovered.status_code == 200
+    assert recovered.json()["recovery_key"].startswith("FIXER-")
+    assert login_device("shiva").status_code == 401
+    assert login_device("shiva", replacement_key).status_code == 200
     assert client.get("/users/search?q=sh", headers=headers).status_code == 200
+
+
+def test_device_challenge_signature_is_one_time_and_bound_to_key():
+    private_key = ec.generate_private_key(ec.SECP256R1())
+    challenge_response, _ = signed_device_request("ReplayUser", "register", private_key)
+    challenge = challenge_response.json()
+    other_key = ec.generate_private_key(ec.SECP256R1())
+    bad_signature = other_key.sign(challenge["challenge"].encode(), ec.ECDSA(hashes.SHA256()))
+    bad = client.post("/auth/register-device", json={
+        "challenge_id": challenge["challenge_id"], "signature": base64.b64encode(bad_signature).decode("ascii"),
+    })
+    assert bad.status_code == 401
+    signature = private_key.sign(challenge["challenge"].encode(), ec.ECDSA(hashes.SHA256()))
+    proof = {"challenge_id": challenge["challenge_id"], "signature": base64.b64encode(signature).decode("ascii")}
+    assert client.post("/auth/register-device", json=proof).status_code == 201
+    assert client.post("/auth/register-device", json=proof).status_code == 401
 
 
 def test_conversation_message_idempotency_and_membership_privacy():
@@ -89,7 +167,8 @@ def test_block_report_and_blocked_messaging():
 
 def test_auth_required_and_invalid_payloads():
     assert client.get("/conversations").status_code == 401
-    assert client.post("/auth/register", json={"username": "ab", "password": "short"}).status_code == 422
+    assert client.post("/auth/register", json={"username": "ab"}).status_code == 410
+    assert client.post("/auth/challenge/register", json={"username": "ab", "public_key": "bad"}).status_code == 422
 
 
 def test_receipts_edit_delete_and_reactions():
