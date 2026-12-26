@@ -52,11 +52,19 @@ class FixerRealtime {
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                scheduleReconnect()
+                if (response?.code in 400..499) {
+                    eventHandler?.invoke("{\"type\":\"session.expired\"}")
+                } else {
+                    scheduleReconnect()
+                }
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                scheduleReconnect()
+                if (code == 4401) {
+                    eventHandler?.invoke("{\"type\":\"session.expired\"}")
+                } else {
+                    scheduleReconnect()
+                }
             }
         })
     }
