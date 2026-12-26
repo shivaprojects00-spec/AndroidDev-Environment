@@ -114,8 +114,13 @@ def test_websocket_delivers_messages_and_read_receipts():
             assert event["message"]["sender_user_id"] == alice_data["user"]["id"]
             message_id = event["message"]["id"]
 
+            delivered = client.post(f"/messages/{message_id}/delivered", headers=bob)
+            assert delivered.status_code == 200
+            delivered_event = sender_socket.receive_json()
+            assert delivered_event == {"type": "message.delivered", "message_id": message_id}
+
             read = client.post(f"/messages/{message_id}/read", headers=bob)
             assert read.status_code == 200
-            receipt = sender_socket.receive_json()
-            assert receipt == {"type": "message.read", "message_id": message_id}
+            read_event = sender_socket.receive_json()
+            assert read_event == {"type": "message.read", "message_id": message_id}
             assert bob_data["user"]["id"] != alice_data["user"]["id"]
