@@ -65,3 +65,7 @@ class DeviceProofIn(BaseModel):
 
 class DeviceRecoverIn(DeviceProofIn):
     recovery_key: str = Field(min_length=12, max_length=128)
+
+
+class PushTokenIn(BaseModel):
+    token: str = Field(min_length=20, max_length=512)
