@@ -230,11 +230,24 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
         shape = RoundedCornerShape(16.dp),
         modifier = Modifier.padding(vertical = 4.dp).widthIn(max = 300.dp)
        ) {
-        Text(
-         if (message.deleted) "Message deleted" else message.body,
-         Modifier.padding(12.dp),
-         color = Ink
-        )
+        Column(Modifier.padding(12.dp)) {
+         Text(
+          if (message.deleted) "Message deleted" else message.body,
+          color = Ink
+         )
+         if (message.senderId == myId) {
+          Text(
+           when {
+            message.readAt != null -> "Read"
+            message.deliveredAt != null -> "Delivered"
+            else -> "Sent"
+           },
+           color = Muted,
+           fontSize = 10.sp,
+           modifier = Modifier.align(Alignment.End)
+          )
+         }
+        }
        }
       }
      }
