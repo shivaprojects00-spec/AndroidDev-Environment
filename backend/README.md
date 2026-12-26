@@ -26,7 +26,7 @@ python -m pip install -r requirements.txt
 uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-API docs: `http://127.0.0.1:8000/docs`. For local Android testing on the same phone, use `http://127.0.0.1:8000` or `http://localhost:8000` in the app; the Android client permits cleartext HTTP only for loopback hosts. Remote deployments must use HTTPS.
+On Termux, run `bash start-termux.sh` from the backend directory. API docs: `http://127.0.0.1:8000/docs`. For local Android testing on the same phone, use `http://127.0.0.1:8000` or `http://localhost:8000` in the app; the Android client permits cleartext HTTP only for loopback hosts. Remote deployments must use HTTPS.
 
 Default database is SQLite at `backend/fixer.db`. Local/Termux setup uses `requirements.txt` and SQLite. Hosted PostgreSQL deployments use `requirements-postgres.txt`, which adds the psycopg driver. Set `DATABASE_URL` (Neon connection URLs are supported) and a strong random `FIXER_JWT_SECRET` before deployment. The built-in development secret must never be used in production.
 
