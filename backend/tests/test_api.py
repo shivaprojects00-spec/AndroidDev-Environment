@@ -94,8 +94,8 @@ def test_device_registration_casefold_login_and_recovery():
     challenge = recovery_challenge.json()
     signature = replacement_key.sign(challenge["challenge"].encode(), ec.ECDSA(hashes.SHA256()))
     recovered = client.post(
-        "/auth/recover-device?recovery_key=" + first["recovery_key"],
-        json={"challenge_id": challenge["challenge_id"], "signature": base64.b64encode(signature).decode("ascii")},
+        "/auth/recover-device",
+        json={"challenge_id": challenge["challenge_id"], "signature": base64.b64encode(signature).decode("ascii"), "recovery_key": first["recovery_key"]},
     )
     assert recovered.status_code == 200
     assert recovered.json()["recovery_key"].startswith("FIXER-")
