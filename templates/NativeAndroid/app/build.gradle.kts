@@ -41,16 +41,16 @@ val prepareFixerLauncherIcon by tasks.registering {
     val splashImage = file("src/main/res/drawable-nodpi/fixer_logo.png")
     outputs.files(targetImage, splashImage)
     doLast {
-        if (!sourceImage.exists()) {
+        if (sourceImage.exists()) {
+            targetImage.parentFile.mkdirs()
+            splashImage.parentFile.mkdirs()
+            sourceImage.copyTo(targetImage, overwrite = true)
+            sourceImage.copyTo(splashImage, overwrite = true)
+            file("src/main/res/mipmap-nodpi/ic_launcher.webp").delete()
+            println("FIXER launcher and in-app splash logos copied.")
+        } else {
             println("FIXER supplied logo is not mounted; using checked-in vector fallback for this build.")
-            return
         }
-        targetImage.parentFile.mkdirs()
-        splashImage.parentFile.mkdirs()
-        sourceImage.copyTo(targetImage, overwrite = true)
-        sourceImage.copyTo(splashImage, overwrite = true)
-        file("src/main/res/mipmap-nodpi/ic_launcher.webp").delete()
-        println("FIXER launcher and in-app splash logos copied.")
     }
 }
 tasks.matching { it.name == "preBuild" }.configureEach {
@@ -65,12 +65,12 @@ val copyFixerApkToDownloads by tasks.registering {
         val source = apk.get().asFile
         if (!source.exists()) throw GradleException("Debug APK was not created.")
         val downloads = File("/storage/emulated/0/Download")
-        if (!downloads.exists() && !downloads.mkdirs()) {
+        if (downloads.exists() || downloads.mkdirs()) {
+            source.copyTo(File(downloads, "FIXER.apk"), overwrite = true)
+            println("APK copied to /storage/emulated/0/Download/FIXER.apk")
+        } else {
             println("Android Downloads folder is unavailable; APK remains in Gradle outputs.")
-            return
         }
-        source.copyTo(File(downloads, "FIXER.apk"), overwrite = true)
-        println("APK copied to /storage/emulated/0/Download/FIXER.apk")
     }
 }
 tasks.matching { it.name == "assembleDebug" }.configureEach {
