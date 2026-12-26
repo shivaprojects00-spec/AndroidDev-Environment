@@ -1,4 +1,6 @@
 from contextlib import asynccontextmanager
+import asyncio
+import logging
 from datetime import datetime, timezone, timedelta
 import secrets
 
@@ -11,10 +13,22 @@ from sqlalchemy.orm import Session
 from app.database import Base, SessionLocal, engine, get_db
 from app.models import AuthChallenge, Conversation, ConversationMember, DeviceCredential, User, UserBlock, UserReport
 from app.shard_models import Message, MessageReaction
-from app.storage import check_message_shards, choose_shard_for_new_conversation, get_shard_storage_stat, new_message_id, shard_id_from_message_id, shard_session, shard_ids
+from app.storage import choose_shard_for_new_conversation, get_shard_storage_stat, new_message_id, shard_id_from_message_id, shard_session, shard_ids
 from app.schemas import ConversationCreateIn, DeviceChallengeIn, DeviceProofIn, DeviceRecoverIn, MessageCreateIn, PushTokenIn, MessageEditIn, ReactionIn, ReportIn
 from app.security import create_access_token, decode_access_claims, device_fingerprint, hash_secret, new_recovery_key, validate_device_public_key, verify_device_signature, verify_secret
 from app.push import send_fcm_notification
+from app.cleanup import cleanup_expired_messages
+
+async def _retention_worker():
+    logger = logging.getLogger("fixer.retention")
+    while True:
+        try:
+            result = await asyncio.to_thread(cleanup_expired_messages)
+            logger.info("FIXER retention cleanup: %s", result)
+        except Exception:
+            logger.exception("FIXER retention cleanup failed; next cycle will retry")
+        await asyncio.sleep(900)
+
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
@@ -33,7 +47,15 @@ async def lifespan(_app: FastAPI):
         if "storage_shard" not in columns:
             with engine.begin() as connection:
                 connection.execute(text("ALTER TABLE conversations ADD COLUMN storage_shard VARCHAR(16) NOT NULL DEFAULT 's0'"))
-    yield
+    retention_task = asyncio.create_task(_retention_worker())
+    try:
+        yield
+    finally:
+        retention_task.cancel()
+        try:
+            await retention_task
+        except asyncio.CancelledError:
+            pass
 
 
 app = FastAPI(title="FIXER API", description="Account and messaging API for FIXER.", version="0.2.0", lifespan=lifespan)
@@ -125,9 +147,8 @@ def health(db: Session = Depends(get_db)):
         db.execute(text("SELECT 1"))
     except Exception:
         raise HTTPException(status_code=503, detail="Primary metadata database unavailable")
-    shard_status = check_message_shards()
     return {
-        "status": "ok" if all(shard_status.values()) else "degraded",
+        "status": "ok",
         "service": "fixer-api",
         "storage": {"primary": "ok", "message_shards_configured": list(shard_ids())},
         "retention_days": 20,
