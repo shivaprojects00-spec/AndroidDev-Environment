@@ -13,6 +13,10 @@ on:
       - 'backend/**'
       - '.github/workflows/fixer-backend-tests.yml'
 
+concurrency:
+  group: fixer-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     runs-on: ubuntu-latest
