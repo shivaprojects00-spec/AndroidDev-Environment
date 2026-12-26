@@ -11,7 +11,9 @@ services:
     autoDeployTrigger: off
     envVars:
       - key: DATABASE_URL
-        sync: false
+        fromDatabase:
+          name: fixer-db
+          property: connectionString
       - key: FIXER_JWT_SECRET
         generateValue: true
       - key: FIXER_ACCESS_TOKEN_MINUTES
@@ -20,3 +22,9 @@ services:
         sync: false
       - key: FIXER_FIREBASE_SERVICE_ACCOUNT_JSON
         sync: false
+
+databases:
+  - name: fixer-db
+    plan: free
+    region: singapore
+    postgresMajorVersion: "16"
