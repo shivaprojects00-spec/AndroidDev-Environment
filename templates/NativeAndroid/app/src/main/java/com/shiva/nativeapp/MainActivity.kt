@@ -62,25 +62,200 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
     if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error);if(info.isNotBlank())Text(info,color=Purple)
     Text("No phone, email or Google login required. Save your recovery key safely.",color=Muted,fontSize=11.sp)
    }
-  }else if(active==null){
-   Column(Modifier.fillMaxSize().background(Page)){
-    Row(Modifier.fillMaxWidth().background(Color.White).padding(16.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("FIXER",fontSize=25.sp,fontWeight=FontWeight.ExtraBold);Text("@"+session!!.username,color=Muted,fontSize=12.sp)};TextButton(onClick={scope.launch{task{refreshInbox(session!!)}}}){Text("Refresh")};TextButton(onClick={FixerSessionStore.clear(ctx);session=null;inbox=emptyList()}){Text("Logout")}}
-    Column(Modifier.padding(16.dp)){Text("Find people",fontWeight=FontWeight.Bold,fontSize=19.sp);Row(verticalAlignment=Alignment.CenterVertically){OutlinedTextField(query,{query=it},Modifier.weight(1f),label={Text("Search username")},singleLine=true);Button(onClick={scope.launch{task{results=withContext(Dispatchers.IO){FixerApi.search(session!!.baseUrl,session!!.token,query.trim())}}}},enabled=!busy&&query.isNotBlank()){Text("Search")}}
-     results.forEach{peer->Row(Modifier.fillMaxWidth().clickable{scope.launch{task{val id=withContext(Dispatchers.IO){FixerApi.openConversation(session!!.baseUrl,session!!.token,peer.username)};val c=FixerConversation(id,peer.username,"");active=c;refreshMessages(session!!,c);refreshInbox(session!!)}}}.padding(8.dp),verticalAlignment=Alignment.CenterVertically){Text("@"+peer.username,Modifier.weight(1f));TextButton(onClick={scope.launch{task{val id=withContext(Dispatchers.IO){FixerApi.openConversation(session!!.baseUrl,session!!.token,peer.username)};val c=FixerConversation(id,peer.username,"");active=c;refreshMessages(session!!,c)}}}){Text("Message")}}}
+  } else if (active == null) {
+   Column(Modifier.fillMaxSize().background(Page)) {
+    Row(
+     Modifier.fillMaxWidth().background(Color.White).padding(16.dp),
+     verticalAlignment = Alignment.CenterVertically
+    ) {
+     Column(Modifier.weight(1f)) {
+      Text("FIXER", fontSize = 25.sp, fontWeight = FontWeight.ExtraBold)
+      Text("@"+session!!.username, color = Muted, fontSize = 12.sp)
+     }
+     TextButton(onClick = { scope.launch { task { refreshInbox(session!!) } } }) { Text("Refresh") }
+     TextButton(onClick = {
+      FixerSessionStore.clear(ctx)
+      session = null
+      inbox = emptyList()
+     }) { Text("Logout") }
     }
-    HorizontalDivider();Text("Your conversations",Modifier.padding(16.dp),fontWeight=FontWeight.Bold,fontSize=19.sp)
-    if(inbox.isEmpty())Text("No chats yet. Search a username to start.",Modifier.padding(18.dp),color=Muted)
-    LazyColumn{items(inbox){c->Row(Modifier.fillMaxWidth().clickable{scope.launch{task{active=c;refreshMessages(session!!,c)}}}.padding(16.dp),verticalAlignment=Alignment.CenterVertically){Box(Modifier.size(44.dp).background(Color(0xFFE9DFFF),CircleShape),contentAlignment=Alignment.Center){Text(c.peer.take(1).uppercase(),color=Purple,fontWeight=FontWeight.Bold)};Spacer(Modifier.width(12.dp));Column{Text(c.peer,fontWeight=FontWeight.SemiBold);Text(c.lastMessage.ifBlank{"Start a conversation"},color=Muted,fontSize=12.sp)}};HorizontalDivider()}}}
+
+    Column(Modifier.padding(16.dp)) {
+     Text("Find people", fontWeight = FontWeight.Bold, fontSize = 19.sp)
+     Row(verticalAlignment = Alignment.CenterVertically) {
+      OutlinedTextField(
+       value = query,
+       onValueChange = { query = it },
+       modifier = Modifier.weight(1f),
+       label = { Text("Search username") },
+       singleLine = true
+      )
+      Button(
+       onClick = {
+        scope.launch {
+         task {
+          results = withContext(Dispatchers.IO) {
+           FixerApi.search(session!!.baseUrl, session!!.token, query.trim())
+          }
+         }
+        }
+       },
+       enabled = !busy && query.isNotBlank()
+      ) { Text("Search") }
+     }
+
+     results.forEach { peer ->
+      Row(
+       modifier = Modifier.fillMaxWidth().clickable {
+        scope.launch {
+         task {
+          val id = withContext(Dispatchers.IO) {
+           FixerApi.openConversation(session!!.baseUrl, session!!.token, peer.username)
+          }
+          val conversation = FixerConversation(id, peer.username, "")
+          active = conversation
+          refreshMessages(session!!, conversation)
+          refreshInbox(session!!)
+         }
+        }
+       }.padding(8.dp),
+       verticalAlignment = Alignment.CenterVertically
+      ) {
+       Text("@"+peer.username, Modifier.weight(1f))
+       TextButton(onClick = {
+        scope.launch {
+         task {
+          val id = withContext(Dispatchers.IO) {
+           FixerApi.openConversation(session!!.baseUrl, session!!.token, peer.username)
+          }
+          val conversation = FixerConversation(id, peer.username, "")
+          active = conversation
+          refreshMessages(session!!, conversation)
+         }
+        }
+       }) { Text("Message") }
+      }
+     }
+    }
+
+    HorizontalDivider()
+    Text("Your conversations", Modifier.padding(16.dp), fontWeight = FontWeight.Bold, fontSize = 19.sp)
+    if (inbox.isEmpty()) {
+     Text("No chats yet. Search a username to start.", Modifier.padding(18.dp), color = Muted)
+    }
+    LazyColumn {
+     items(inbox) { conversation ->
+      Row(
+       Modifier.fillMaxWidth().clickable {
+        scope.launch {
+         task {
+          active = conversation
+          refreshMessages(session!!, conversation)
+         }
+        }
+       }.padding(16.dp),
+       verticalAlignment = Alignment.CenterVertically
+      ) {
+       Box(
+        Modifier.size(44.dp).background(Color(0xFFE9DFFF), CircleShape),
+        contentAlignment = Alignment.Center
+       ) {
+        Text(conversation.peer.take(1).uppercase(), color = Purple, fontWeight = FontWeight.Bold)
+       }
+       Spacer(Modifier.width(12.dp))
+       Column {
+        Text(conversation.peer, fontWeight = FontWeight.SemiBold)
+        Text(conversation.lastMessage.ifBlank { "Start a conversation" }, color = Muted, fontSize = 12.sp)
+       }
+      }
+      HorizontalDivider()
+     }
+    }
    }
-  }else{
-   var draft by remember(active?.id){mutableStateOf("")}
-   Column(Modifier.fillMaxSize().background(Page)){
-    Row(Modifier.fillMaxWidth().background(Color.White).padding(10.dp),verticalAlignment=Alignment.CenterVertically){TextButton(onClick={active=null;messages=emptyList();scope.launch{task{refreshInbox(session!!)}}}){Text("Back")};Text(active!!.peer,Modifier.weight(1f),fontSize=18.sp,fontWeight=FontWeight.Bold);TextButton(onClick={scope.launch{task{refreshMessages(session!!,active!!)}}}){Text("Refresh")}}
-    LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(12.dp)){items(messages){m->Row(Modifier.fillMaxWidth(),horizontalArrangement=if(m.senderId==myId)Arrangement.End else Arrangement.Start){Surface(color=if(m.senderId==myId)Color(0xFFEDE7FF) else Color.White,shape=RoundedCornerShape(16.dp),modifier=Modifier.padding(vertical=4.dp).widthIn(max=300.dp)){Text(if(m.deleted)"Message deleted" else m.body,Modifier.padding(12.dp),color=Ink)}}}}
-    if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error,modifier=Modifier.padding(8.dp))
-    Row(Modifier.fillMaxWidth().background(Color.White).padding(8.dp),verticalAlignment=Alignment.CenterVertically){OutlinedTextField(draft,{draft=it},Modifier.weight(1f),placeholder={Text("Message…")},maxLines=4);Spacer(Modifier.width(8.dp));Button(onClick={val body=draft.trim();if(body.isNotEmpty()){scope.launch{task{withContext(Dispatchers.IO){FixerApi.send(session!!.baseUrl,session!!.token,active!!.id,body)};refreshMessages(session!!,active!!);refreshInbox(session!!)}};draft=""}},enabled=!busy&&draft.isNotBlank()){Text("Send")}}
+  } else {
+   var draft by remember(active?.id) { mutableStateOf("") }
+   Column(Modifier.fillMaxSize().background(Page)) {
+    Row(
+     Modifier.fillMaxWidth().background(Color.White).padding(10.dp),
+     verticalAlignment = Alignment.CenterVertically
+    ) {
+     TextButton(onClick = {
+      active = null
+      messages = emptyList()
+      scope.launch { task { refreshInbox(session!!) } }
+     }) { Text("Back") }
+     Text(active!!.peer, Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+     TextButton(onClick = { scope.launch { task { refreshMessages(session!!, active!!) } } }) { Text("Refresh") }
+    }
+
+    LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(12.dp)) {
+     items(messages) { message ->
+      Row(
+       Modifier.fillMaxWidth(),
+       horizontalArrangement = if (message.senderId == myId) Arrangement.End else Arrangement.Start
+      ) {
+       Surface(
+        color = if (message.senderId == myId) Color(0xFFEDE7FF) else Color.White,
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.padding(vertical = 4.dp).widthIn(max = 300.dp)
+       ) {
+        Text(
+         if (message.deleted) "Message deleted" else message.body,
+         Modifier.padding(12.dp),
+         color = Ink
+        )
+       }
+      }
+     }
+    }
+
+    if (error.isNotBlank()) {
+     Text(error, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(8.dp))
+    }
+
+    Row(
+     Modifier.fillMaxWidth().background(Color.White).padding(8.dp),
+     verticalAlignment = Alignment.CenterVertically
+    ) {
+     OutlinedTextField(
+      value = draft,
+      onValueChange = { draft = it },
+      modifier = Modifier.weight(1f),
+      placeholder = { Text("Message…") },
+      maxLines = 4
+     )
+     Spacer(Modifier.width(8.dp))
+     Button(
+      onClick = {
+       val body = draft.trim()
+       if (body.isNotEmpty()) {
+        scope.launch {
+         task {
+          withContext(Dispatchers.IO) {
+           FixerApi.send(session!!.baseUrl, session!!.token, active!!.id, body)
+          }
+          refreshMessages(session!!, active!!)
+          refreshInbox(session!!)
+         }
+        }
+        draft = ""
+       }
+      },
+      enabled = !busy && draft.isNotBlank()
+     ) { Text("Send") }
+    }
    }
   }
+
+  if (recoveryKey.isNotBlank()) {
+   AlertDialog(
+    onDismissRequest = {},
+    title = { Text("Your one-time recovery key") },
+    text = { Text("Save this key safely. It cannot be shown again.\\n\\n"+recoveryKey, fontWeight = FontWeight.SemiBold) },
+    confirmButton = {
+     TextButton(onClick = { recoveryKey = "" }) { Text("I saved it") }
+    }
+   )
+  }
  }
- if(recoveryKey.isNotBlank())AlertDialog(onDismissRequest={},title={Text("Your one-time recovery key")},text={Text("Save this key safely. It cannot be shown again.\\n\\n"+recoveryKey,fontWeight=FontWeight.SemiBold)},confirmButton={TextButton(onClick={recoveryKey=""}){Text("I saved it")}})
 }
