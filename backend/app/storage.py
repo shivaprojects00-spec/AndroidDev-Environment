@@ -50,6 +50,7 @@ def _load_urls() -> dict[str, str]:
 _URLS = _load_urls()
 _ENGINES = {}
 _SESSIONS = {}
+_INITIALIZED: set[str] = set()
 for _shard_id, _url in _URLS.items():
     if _shard_id == "s0" and _url == DATABASE_URL:
         _engine = primary_engine
@@ -70,6 +71,9 @@ def shard_session(shard_id: str):
     factory = _SESSIONS.get(shard_id)
     if factory is None:
         raise KeyError(f"Unknown FIXER message shard: {shard_id}")
+    if shard_id not in _INITIALIZED:
+        ShardBase.metadata.create_all(bind=_ENGINES[shard_id])
+        _INITIALIZED.add(shard_id)
     return factory()
 
 
@@ -86,15 +90,41 @@ def init_message_shards() -> None:
 
 
 def check_message_shards() -> dict[str, bool]:
-    status: dict[str, bool] = {}
-    for shard_id, configured_engine in _ENGINES.items():
-        try:
-            with configured_engine.connect() as connection:
-                connection.execute(text("SELECT 1"))
-            status[shard_id] = True
-        except Exception:
-            status[shard_id] = False
-    return status
+    """Return configured shard IDs without waking every serverless database."""
+    return {shard_id: True for shard_id in _ENGINES}
+
+
+def get_shard_storage_stat(shard_id: str) -> dict:
+    limit = int(os.getenv("FIXER_MESSAGE_SHARD_LIMIT_BYTES", "900000000"))
+    configured_engine = _ENGINES.get(shard_id)
+    if configured_engine is None:
+        return {"available": False, "storage_bytes": None, "limit_bytes": limit,
+                "accepting_new_conversations": False}
+    try:
+        with configured_engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+            if configured_engine.dialect.name == "postgresql":
+                size = int(connection.execute(text("SELECT pg_database_size(current_database())")).scalar() or 0)
+            elif configured_engine.dialect.name == "sqlite":
+                page_count = int(connection.execute(text("PRAGMA page_count")).scalar() or 0)
+                page_size = int(connection.execute(text("PRAGMA page_size")).scalar() or 0)
+                size = page_count * page_size
+            else:
+                size = 0
+        return {"available": True, "storage_bytes": size, "limit_bytes": limit,
+                "accepting_new_conversations": size < int(limit * 0.85)}
+    except Exception:
+        return {"available": False, "storage_bytes": None, "limit_bytes": limit,
+                "accepting_new_conversations": False}
+
+
+def get_shard_storage_stats() -> dict[str, dict]:
+    return {shard_id: get_shard_storage_stat(shard_id) for shard_id in shard_ids()}
+
+
+def get_available_shard_ids() -> list[str]:
+    return [shard_id for shard_id, values in get_shard_storage_stats().items()
+            if values["available"] and values["accepting_new_conversations"]]
 
 
 def select_shard_id(conversation_id: str, candidates: list[str] | tuple[str, ...] | None = None) -> str:
@@ -158,3 +188,24 @@ def get_available_shard_ids() -> list[str]:
         shard_id for shard_id, values in get_shard_storage_stats().items()
         if values["available"] and values["accepting_new_conversations"]
     ]
+
+
+
+def choose_shard_for_new_conversation(conversation_id: str) -> str | None:
+    """Rendezvous-hash allocation with lazy health/capacity checks.
+
+    Only probes candidates until one is usable, avoiding waking every Neon project
+    for each new conversation.
+    """
+    ranked = sorted(
+        shard_ids(),
+        key=lambda shard_id: hashlib.sha256(
+            f"{conversation_id}:{shard_id}".encode("utf-8")
+        ).digest(),
+        reverse=True,
+    )
+    for shard_id in ranked:
+        stat = get_shard_storage_stat(shard_id)
+        if stat["available"] and stat["accepting_new_conversations"]:
+            return shard_id
+    return None
