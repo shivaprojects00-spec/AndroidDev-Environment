@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.database import Base, SessionLocal, engine, get_db
 from app.models import AuthChallenge, Conversation, ConversationMember, DeviceCredential, Message, MessageReaction, User, UserBlock, UserReport
-from app.schemas import ConversationCreateIn, DeviceChallengeIn, DeviceProofIn, DeviceRecoverIn, MessageCreateIn, MessageEditIn, ReactionIn, ReportIn
+from app.schemas import ConversationCreateIn, DeviceChallengeIn, DeviceProofIn, DeviceRecoverIn, MessageCreateIn, PushTokenIn, MessageEditIn, ReactionIn, ReportIn
 from app.security import create_access_token, decode_access_claims, device_fingerprint, hash_secret, new_recovery_key, validate_device_public_key, verify_device_signature, verify_secret
 
 @asynccontextmanager
@@ -261,6 +261,41 @@ def legacy_login_disabled():
 @app.post("/auth/recover")
 def legacy_recover_disabled():
     raise HTTPException(status_code=410, detail="Use device recovery with your one-time recovery key.")
+
+
+
+@app.put("/devices/push-token")
+def save_push_token(payload: PushTokenIn,
+                    credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
+                    me: User = Depends(current_user), db: Session = Depends(get_db)):
+    claims = decode_access_claims(credentials.credentials) if credentials else None
+    if not claims:
+        raise HTTPException(status_code=401, detail="Invalid or expired session")
+    device = db.scalar(select(DeviceCredential).where(
+        DeviceCredential.user_id == me.id,
+        DeviceCredential.fingerprint == claims["device"],
+        DeviceCredential.revoked_at.is_(None)))
+    if device is None:
+        raise HTTPException(status_code=401, detail="Device credential is not active")
+    device.push_token = payload.token
+    db.commit()
+    return {"status": "push_token_saved"}
+
+
+@app.delete("/devices/push-token")
+def clear_push_token(credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
+                     me: User = Depends(current_user), db: Session = Depends(get_db)):
+    claims = decode_access_claims(credentials.credentials) if credentials else None
+    if not claims:
+        raise HTTPException(status_code=401, detail="Invalid or expired session")
+    device = db.scalar(select(DeviceCredential).where(
+        DeviceCredential.user_id == me.id,
+        DeviceCredential.fingerprint == claims["device"],
+        DeviceCredential.revoked_at.is_(None)))
+    if device is not None:
+        device.push_token = None
+        db.commit()
+    return {"status": "push_token_cleared"}
 
 
 @app.get("/users/search")
