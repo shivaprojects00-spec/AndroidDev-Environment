@@ -103,7 +103,7 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
    Column(Modifier.fillMaxSize().background(Page).padding(22.dp),verticalArrangement=Arrangement.Center){
     Text("FIXER",fontSize=32.sp,fontWeight=FontWeight.ExtraBold,color=Ink);Text("Some conversations deserve another chance.",color=Muted,fontSize=12.sp)
     Spacer(Modifier.height(24.dp));Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){listOf("Login","Create account","Recover").forEach{FilterChip(mode==it,{mode=it},label={Text(it)})}}
-    OutlinedTextField(base,{base=it},Modifier.fillMaxWidth(),label={Text("FIXER API URL (https://...)")},singleLine=true)
+    OutlinedTextField(base,{base=it},Modifier.fillMaxWidth(),label={Text("FIXER API URL (HTTPS, or localhost for Termux testing)")},singleLine=true)
     OutlinedTextField(user,{user=it},Modifier.fillMaxWidth(),label={Text("Unique username")},singleLine=true)
     if(mode=="Recover"){OutlinedTextField(recovery,{recovery=it},Modifier.fillMaxWidth(),label={Text("Recovery key")},singleLine=true);OutlinedTextField(newPass,{newPass=it},Modifier.fillMaxWidth(),label={Text("New password (10+ characters)")},visualTransformation=PasswordVisualTransformation())}
     else OutlinedTextField(pass,{pass=it},Modifier.fillMaxWidth(),label={Text("Password (10+ characters)")},visualTransformation=PasswordVisualTransformation(),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),singleLine=true)
