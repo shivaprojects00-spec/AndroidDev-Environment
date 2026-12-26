@@ -346,7 +346,7 @@ def create_conversation(payload: ConversationCreateIn, me: User = Depends(curren
     conversation = Conversation(is_group=False)
     db.add(conversation)
     db.flush()
-    available_shards = [shard for shard, ok in check_message_shards().items() if ok]
+    available_shards = get_available_shard_ids()
     if not available_shards:
         db.rollback()
         raise HTTPException(status_code=503, detail="Message storage is temporarily unavailable")
