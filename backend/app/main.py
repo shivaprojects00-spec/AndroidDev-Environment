@@ -129,6 +129,13 @@ def blocked_either_way(db: Session, first: str, second: str) -> bool:
     ))) is not None
 
 
+def message_is_expired(message: Message) -> bool:
+    expires = message.expires_at
+    if expires.tzinfo is None:
+        expires = expires.replace(tzinfo=timezone.utc)
+    return expires <= datetime.now(timezone.utc)
+
+
 def serialize_message(message: Message) -> dict:
     return {
         "id": message.id, "conversation_id": message.conversation_id,
@@ -427,7 +434,7 @@ async def send_message(conversation_id: str, payload: MessageCreateIn, backgroun
                 Message.sender_user_id == me.id,
                 Message.client_message_id == payload.client_message_id))
             if existing:
-                if existing.expires_at <= datetime.now(timezone.utc):
+                if message_is_expired(existing):
                     shard_db.execute(delete(MessageReaction).where(MessageReaction.message_id == existing.id))
                     shard_db.delete(existing)
                     shard_db.commit()
@@ -550,7 +557,7 @@ async def mark_delivered(message_id: str, me: User = Depends(current_user), db: 
     try:
         with shard_session(shard_id) as shard_db:
             message = shard_db.get(Message, message_id)
-            if message is None:
+            if message is None or message_is_expired(message):
                 raise HTTPException(status_code=404, detail="Message not found")
             member_or_404(db, message.conversation_id, me.id)
             if message.sender_user_id == me.id:
@@ -603,7 +610,7 @@ def edit_message(message_id: str, payload: MessageEditIn, me: User = Depends(cur
     try:
         with shard_session(shard_id) as shard_db:
             message = shard_db.get(Message, message_id)
-            if message is None or message.deleted_at is not None:
+            if message is None or message.deleted_at is not None or message_is_expired(message):
                 raise HTTPException(status_code=404, detail="Message not found")
             member_or_404(db, message.conversation_id, me.id)
             if message.sender_user_id != me.id:
