@@ -1,13 +1,13 @@
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone, timedelta
 
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import and_, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.database import Base, engine, get_db
+from app.database import Base, SessionLocal, engine, get_db
 from app.models import Conversation, ConversationMember, Message, MessageReaction, User, UserBlock, UserReport
 from app.schemas import ConversationCreateIn, LoginIn, MessageCreateIn, MessageEditIn, ReactionIn, RecoverIn, RegisterIn, ReportIn
 from app.security import create_access_token, decode_access_token, hash_secret, new_recovery_key, verify_secret
@@ -21,6 +21,40 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(title="FIXER API", description="Account and messaging API for FIXER.", version="0.2.0", lifespan=lifespan)
 bearer = HTTPBearer(auto_error=False)
+
+class ConnectionManager:
+    """In-process WebSocket fan-out for the single-instance MVP."""
+    def __init__(self):
+        self.connections: dict[str, set[WebSocket]] = {}
+
+    async def connect(self, user_id: str, websocket: WebSocket) -> None:
+        await websocket.accept()
+        self.connections.setdefault(user_id, set()).add(websocket)
+
+    def disconnect(self, user_id: str, websocket: WebSocket) -> None:
+        sockets = self.connections.get(user_id)
+        if sockets is not None:
+            sockets.discard(websocket)
+            if not sockets:
+                self.connections.pop(user_id, None)
+
+    async def send_user(self, user_id: str, event: dict) -> None:
+        for socket in list(self.connections.get(user_id, set())):
+            try:
+                await socket.send_json(event)
+            except Exception:
+                self.disconnect(user_id, socket)
+
+    async def broadcast_message(self, db: Session, conversation_id: str, message: Message) -> None:
+        recipients = db.scalars(select(ConversationMember.user_id).where(
+            ConversationMember.conversation_id == conversation_id,
+            ConversationMember.user_id != message.sender_user_id,
+        )).all()
+        event = {"type": "message.new", "message": serialize_message(message)}
+        for user_id in recipients:
+            await self.send_user(user_id, event)
+
+connections = ConnectionManager()
 
 
 def current_user(credentials: HTTPAuthorizationCredentials | None = Depends(bearer), db: Session = Depends(get_db)) -> User:
@@ -152,7 +186,7 @@ def list_conversations(me: User = Depends(current_user), db: Session = Depends(g
 
 
 @app.post("/conversations/{conversation_id}/messages", status_code=201)
-def send_message(conversation_id: str, payload: MessageCreateIn, me: User = Depends(current_user), db: Session = Depends(get_db)):
+async def send_message(conversation_id: str, payload: MessageCreateIn, me: User = Depends(current_user), db: Session = Depends(get_db)):
     member_or_404(db, conversation_id, me.id)
     peer_ids = db.scalars(select(ConversationMember.user_id).where(
         ConversationMember.conversation_id == conversation_id, ConversationMember.user_id != me.id)).all()
@@ -177,6 +211,7 @@ def send_message(conversation_id: str, payload: MessageCreateIn, me: User = Depe
             return {"message": serialize_message(existing), "duplicate": True}
         raise HTTPException(status_code=409, detail="Message ID conflict")
     db.refresh(message)
+    await connections.broadcast_message(db, conversation_id, message)
     return {"message": serialize_message(message), "duplicate": False}
 
 
@@ -226,7 +261,7 @@ def report_user(target_id: str, payload: ReportIn, me: User = Depends(current_us
 
 
 @app.post("/messages/{message_id}/delivered")
-def mark_delivered(message_id: str, me: User = Depends(current_user), db: Session = Depends(get_db)):
+async def mark_delivered(message_id: str, me: User = Depends(current_user), db: Session = Depends(get_db)):
     message = db.get(Message, message_id)
     if message is None:
         raise HTTPException(status_code=404, detail="Message not found")
@@ -236,11 +271,12 @@ def mark_delivered(message_id: str, me: User = Depends(current_user), db: Sessio
     if message.delivered_at is None:
         message.delivered_at = datetime.now(timezone.utc)
         db.commit()
+    await connections.send_user(message.sender_user_id, {"type": "message.delivered", "message_id": message.id})
     return {"status": "delivered", "message_id": message.id}
 
 
 @app.post("/messages/{message_id}/read")
-def mark_read(message_id: str, me: User = Depends(current_user), db: Session = Depends(get_db)):
+async def mark_read(message_id: str, me: User = Depends(current_user), db: Session = Depends(get_db)):
     message = db.get(Message, message_id)
     if message is None:
         raise HTTPException(status_code=404, detail="Message not found")
@@ -253,6 +289,7 @@ def mark_read(message_id: str, me: User = Depends(current_user), db: Session = D
     if message.read_at is None:
         message.read_at = now
     db.commit()
+    await connections.send_user(message.sender_user_id, {"type": "message.read", "message_id": message.id})
     return {"status": "read", "message_id": message.id}
 
 
@@ -319,3 +356,30 @@ def remove_reaction(message_id: str, emoji: str = Query(min_length=1, max_length
         db.delete(reaction)
         db.commit()
     return {"status": "reaction_removed"}
+
+
+@app.websocket("/ws")
+async def websocket_endpoint(websocket: WebSocket):
+    """Authenticated event stream. Tokens are sent in the Authorization header."""
+    authorization = websocket.headers.get("authorization", "")
+    scheme, _, token = authorization.partition(" ")
+    user_id = decode_access_token(token) if scheme.lower() == "bearer" else None
+    if not user_id:
+        await websocket.close(code=4401)
+        return
+    with SessionLocal() as db:
+        user = db.get(User, user_id)
+        if user is None or not user.is_active:
+            await websocket.close(code=4401)
+            return
+    await connections.connect(user_id, websocket)
+    try:
+        await websocket.send_json({"type": "connected"})
+        while True:
+            incoming = await websocket.receive_text()
+            if incoming == "ping":
+                await websocket.send_json({"type": "pong"})
+    except WebSocketDisconnect:
+        pass
+    finally:
+        connections.disconnect(user_id, websocket)
