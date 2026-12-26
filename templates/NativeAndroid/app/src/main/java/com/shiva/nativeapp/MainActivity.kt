@@ -177,7 +177,7 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
           val id = withContext(Dispatchers.IO) {
            FixerApi.openConversation(session!!.baseUrl, session!!.token, peer.username)
           }
-          val conversation = FixerConversation(id, peer.username, "")
+          val conversation = FixerConversation(id, peer.username, "", peer.id)
           active = conversation
           refreshMessages(session!!, conversation)
           refreshInbox(session!!)
