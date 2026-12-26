@@ -8,6 +8,7 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import java.util.concurrent.TimeUnit
+import java.net.URL
 
 class FixerRealtime {
     private val handler = Handler(Looper.getMainLooper())
@@ -36,9 +37,11 @@ class FixerRealtime {
         val session = currentSession ?: return
         if (stopped) return
         val base = session.baseUrl.trimEnd('/')
+        val parsed = runCatching { URL(base) }.getOrNull() ?: return
+        val localHost = parsed.host == "127.0.0.1" || parsed.host == "localhost"
         val wsUrl = when {
-            base.startsWith("https://") -> base.replaceFirst("https://", "wss://") + "/ws"
-            base.startsWith("http://127.0.0.1") || base.startsWith("http://localhost") -> base.replaceFirst("http://", "ws://") + "/ws"
+            parsed.protocol == "https" -> base.replaceFirst("https://", "wss://") + "/ws"
+            parsed.protocol == "http" && localHost -> base.replaceFirst("http://", "ws://") + "/ws"
             else -> return
         }
         val request = Request.Builder()
