@@ -307,9 +307,17 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
            }
            refreshMessages(current,conversation)
            refreshInbox(current)
+          } catch (e:FixerApiException) {
+           if (e.statusCode in 400..499 && e.statusCode != 401) {
+            withContext(Dispatchers.IO) { FixerOutbox(ctx).use { it.remove(clientId) } }
+            error=e.message ?: "Message could not be sent."
+           } else {
+            FixerOutboxScheduler.enqueue(ctx)
+            error="Message saved securely. It will retry when internet returns."
+           }
           } catch (_:Exception) {
            FixerOutboxScheduler.enqueue(ctx)
-           error="Message saved. It will send automatically when internet returns."
+           error="Message saved securely. It will retry when internet returns."
           }
          }
         }
