@@ -1,3 +1,8 @@
+fun fixerBuildConfigValue(name: String): String {
+    val raw = System.getenv(name).orEmpty()
+    return "\"" + raw.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+}
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -11,10 +16,14 @@ android {
 
     defaultConfig {
         applicationId = "com.shiva.nativeapp"
-        minSdk = 21
+        minSdk = 23
         targetSdk = 34
         versionCode = 5
         versionName = "1.0"
+        buildConfigField("String", "FIXER_FIREBASE_API_KEY", fixerBuildConfigValue("FIXER_FIREBASE_API_KEY"))
+        buildConfigField("String", "FIXER_FIREBASE_APP_ID", fixerBuildConfigValue("FIXER_FIREBASE_APP_ID"))
+        buildConfigField("String", "FIXER_FIREBASE_PROJECT_ID", fixerBuildConfigValue("FIXER_FIREBASE_PROJECT_ID"))
+        buildConfigField("String", "FIXER_FIREBASE_SENDER_ID", fixerBuildConfigValue("FIXER_FIREBASE_SENDER_ID"))
     }
 
     kotlinOptions { jvmTarget = "21" }
@@ -22,11 +31,13 @@ android {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
     }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
 }
 
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.09.03"))
+    implementation(platform("com.google.firebase:firebase-bom:35.3.0"))
+    implementation("com.google.firebase:firebase-messaging")
     implementation("androidx.activity:activity-compose:1.9.2")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
