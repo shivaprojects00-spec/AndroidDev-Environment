@@ -16,3 +16,7 @@ services:
         generateValue: true
       - key: FIXER_ACCESS_TOKEN_MINUTES
         value: "60"
+      - key: FIXER_FIREBASE_PROJECT_ID
+        sync: false
+      - key: FIXER_FIREBASE_SERVICE_ACCOUNT_JSON
+        sync: false
