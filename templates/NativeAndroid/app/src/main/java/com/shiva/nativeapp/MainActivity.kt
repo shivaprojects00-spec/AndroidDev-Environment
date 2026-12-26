@@ -462,10 +462,10 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
           }
           messages=messages+FixerMessage("local:"+clientId,current.userId,body,false,null,null,true)
           FixerOutboxScheduler.enqueue(ctx)
+          draft = ""
           }
          }
         }
-        draft = ""
        }
       },
       enabled = !busy && !isPeerBlocked && draft.isNotBlank()
