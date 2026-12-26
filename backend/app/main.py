@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.database import Base, SessionLocal, engine, get_db
 from app.models import AuthChallenge, Conversation, ConversationMember, DeviceCredential, User, UserBlock, UserReport
 from app.shard_models import Message, MessageReaction
-from app.storage import check_message_shards, get_available_shard_ids, get_shard_storage_stats, init_message_shards, new_message_id, select_shard_id, shard_id_from_message_id, shard_session
+from app.storage import check_message_shards, choose_shard_for_new_conversation, get_shard_storage_stat, new_message_id, shard_id_from_message_id, shard_session, shard_ids
 from app.schemas import ConversationCreateIn, DeviceChallengeIn, DeviceProofIn, DeviceRecoverIn, MessageCreateIn, PushTokenIn, MessageEditIn, ReactionIn, ReportIn
 from app.security import create_access_token, decode_access_claims, device_fingerprint, hash_secret, new_recovery_key, validate_device_public_key, verify_device_signature, verify_secret
 from app.push import send_fcm_notification
@@ -33,7 +33,6 @@ async def lifespan(_app: FastAPI):
         if "storage_shard" not in columns:
             with engine.begin() as connection:
                 connection.execute(text("ALTER TABLE conversations ADD COLUMN storage_shard VARCHAR(16) NOT NULL DEFAULT 's0'"))
-    init_message_shards()
     yield
 
 
@@ -130,7 +129,7 @@ def health(db: Session = Depends(get_db)):
     return {
         "status": "ok" if all(shard_status.values()) else "degraded",
         "service": "fixer-api",
-        "storage": {"primary": "ok", "message_shards": shard_status},
+        "storage": {"primary": "ok", "message_shards_configured": list(shard_ids())},
         "retention_days": 20,
     }
 
@@ -346,11 +345,17 @@ def create_conversation(payload: ConversationCreateIn, me: User = Depends(curren
     conversation = Conversation(is_group=False)
     db.add(conversation)
     db.flush()
-    available_shards = get_available_shard_ids()
-    if not available_shards:
+    selected_shard = choose_shard_for_new_conversation(conversation.id)
+    if selected_shard is None:
         db.rollback()
-        raise HTTPException(status_code=503, detail="Message storage is temporarily unavailable")
-    conversation.storage_shard = select_shard_id(conversation.id, available_shards)
+        raise HTTPException(status_code=503, detail="All message storage shards are unavailable or near capacity")
+    conversation.storage_shard = selected_shard
+    try:
+        with shard_session(selected_shard):
+            pass
+    except Exception:
+        db.rollback()
+        raise HTTPException(status_code=503, detail="Selected message storage shard could not be initialized")
     db.add_all([ConversationMember(conversation_id=conversation.id, user_id=me.id),
                 ConversationMember(conversation_id=conversation.id, user_id=other.id)])
     db.commit()
@@ -392,7 +397,7 @@ async def send_message(conversation_id: str, payload: MessageCreateIn, backgroun
         ConversationMember.conversation_id == conversation_id, ConversationMember.user_id != me.id)).all()
     if any(blocked_either_way(db, me.id, peer_id) for peer_id in peer_ids):
         raise HTTPException(status_code=403, detail="Messaging unavailable")
-    shard_capacity = get_shard_storage_stats().get(conversation.storage_shard)
+    shard_capacity = get_shard_storage_stat(conversation.storage_shard)
     if not shard_capacity or not shard_capacity["available"]:
         raise HTTPException(status_code=503, detail="Message storage is temporarily unavailable; the app can retry safely")
     if shard_capacity["storage_bytes"] >= int(shard_capacity["limit_bytes"] * 0.95):
