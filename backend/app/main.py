@@ -1,17 +1,220 @@
-from fastapi import FastAPI
+from datetime import datetime
 
-app = FastAPI(
-    title="FIXER API",
-    description="Backend foundation for the FIXER messaging app.",
-    version="0.1.0",
-)
+from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import and_, or_, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.database import Base, engine, get_db
+from app.models import Conversation, ConversationMember, Message, User, UserBlock, UserReport
+from app.schemas import ConversationCreateIn, LoginIn, MessageCreateIn, RecoverIn, RegisterIn, ReportIn
+from app.security import create_access_token, decode_access_token, hash_secret, new_recovery_key, verify_secret
+
+app = FastAPI(title="FIXER API", description="Account and messaging API for FIXER.", version="0.2.0")
+bearer = HTTPBearer(auto_error=False)
 
 
-@app.get("/health", tags=["health"])
-async def health() -> dict[str, str]:
-    """Basic process health only; this does not claim database readiness."""
+@app.on_event("startup")
+def initialize_database() -> None:
+    # MVP bootstrap only. Replace with reviewed, versioned migrations before production.
+    Base.metadata.create_all(bind=engine)
+
+
+def current_user(credentials: HTTPAuthorizationCredentials | None = Depends(bearer), db: Session = Depends(get_db)) -> User:
+    if credentials is None:
+        raise HTTPException(status_code=401, detail="Authentication required")
+    user_id = decode_access_token(credentials.credentials)
+    if not user_id:
+        raise HTTPException(status_code=401, detail="Invalid or expired session")
+    user = db.get(User, user_id)
+    if user is None or not user.is_active:
+        raise HTTPException(status_code=401, detail="Account unavailable")
+    return user
+
+
+def member_or_404(db: Session, conversation_id: str, user_id: str) -> None:
+    member_id = db.scalar(select(ConversationMember.id).where(
+        ConversationMember.conversation_id == conversation_id,
+        ConversationMember.user_id == user_id,
+    ))
+    if member_id is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+
+
+def blocked_either_way(db: Session, first: str, second: str) -> bool:
+    return db.scalar(select(UserBlock.id).where(or_(
+        and_(UserBlock.blocker_id == first, UserBlock.blocked_id == second),
+        and_(UserBlock.blocker_id == second, UserBlock.blocked_id == first),
+    ))) is not None
+
+
+def serialize_message(message: Message) -> dict:
     return {
-        "status": "ok",
-        "service": "fixer-api",
-        "stage": "foundation",
+        "id": message.id, "conversation_id": message.conversation_id,
+        "sender_user_id": message.sender_user_id, "client_message_id": message.client_message_id,
+        "body": "" if message.deleted_at else message.body,
+        "created_at": message.created_at.isoformat(),
+        "edited_at": message.edited_at.isoformat() if message.edited_at else None,
+        "deleted": message.deleted_at is not None,
     }
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok", "service": "fixer-api", "stage": "mvp"}
+
+
+@app.post("/auth/register", status_code=201)
+def register(payload: RegisterIn, db: Session = Depends(get_db)):
+    recovery_key = new_recovery_key()
+    user = User(username=payload.username, username_normalized=payload.username.casefold(),
+                password_hash=hash_secret(payload.password), recovery_key_hash=hash_secret(recovery_key))
+    db.add(user)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Username is already taken")
+    db.refresh(user)
+    return {"user": {"id": user.id, "username": user.username},
+            "access_token": create_access_token(user.id), "token_type": "bearer",
+            "recovery_key": recovery_key, "recovery_key_notice": "Save this key safely. It is shown only once."}
+
+
+@app.post("/auth/login")
+def login(payload: LoginIn, db: Session = Depends(get_db)):
+    user = db.scalar(select(User).where(User.username_normalized == payload.username.casefold()))
+    if user is None or not user.is_active or not verify_secret(payload.password, user.password_hash):
+        raise HTTPException(status_code=401, detail="Incorrect username or password")
+    return {"access_token": create_access_token(user.id), "token_type": "bearer",
+            "user": {"id": user.id, "username": user.username}}
+
+
+@app.post("/auth/recover")
+def recover(payload: RecoverIn, db: Session = Depends(get_db)):
+    user = db.scalar(select(User).where(User.username_normalized == payload.username.casefold()))
+    if user is None or not verify_secret(payload.recovery_key, user.recovery_key_hash):
+        raise HTTPException(status_code=400, detail="Invalid username or recovery key")
+    user.password_hash = hash_secret(payload.new_password)
+    db.commit()
+    return {"status": "password_updated"}
+
+
+@app.get("/users/search")
+def search_users(q: str = Query(min_length=1, max_length=24), me: User = Depends(current_user), db: Session = Depends(get_db)):
+    rows = db.scalars(select(User).where(User.is_active.is_(True),
+        User.username_normalized.startswith(q.casefold()), User.id != me.id)
+        .order_by(User.username_normalized).limit(20)).all()
+    return {"users": [{"id": row.id, "username": row.username} for row in rows]}
+
+
+@app.post("/conversations", status_code=201)
+def create_conversation(payload: ConversationCreateIn, me: User = Depends(current_user), db: Session = Depends(get_db)):
+    other = db.scalar(select(User).where(User.username_normalized == payload.username.casefold(), User.is_active.is_(True)))
+    if other is None or other.id == me.id:
+        raise HTTPException(status_code=404, detail="User not found")
+    if blocked_either_way(db, me.id, other.id):
+        raise HTTPException(status_code=403, detail="Conversation unavailable")
+    mine = select(ConversationMember.conversation_id).where(ConversationMember.user_id == me.id)
+    theirs = select(ConversationMember.conversation_id).where(ConversationMember.user_id == other.id)
+    existing = db.scalar(select(Conversation.id).where(Conversation.is_group.is_(False),
+        Conversation.id.in_(mine), Conversation.id.in_(theirs)))
+    if existing:
+        return {"conversation_id": existing, "created": False}
+    conversation = Conversation(is_group=False)
+    db.add(conversation)
+    db.flush()
+    db.add_all([ConversationMember(conversation_id=conversation.id, user_id=me.id),
+                ConversationMember(conversation_id=conversation.id, user_id=other.id)])
+    db.commit()
+    return {"conversation_id": conversation.id, "created": True}
+
+
+@app.get("/conversations")
+def list_conversations(me: User = Depends(current_user), db: Session = Depends(get_db)):
+    memberships = db.scalars(select(ConversationMember).where(ConversationMember.user_id == me.id)).all()
+    results = []
+    for membership in memberships:
+        conversation = db.get(Conversation, membership.conversation_id)
+        peers = db.scalars(select(User).join(ConversationMember, ConversationMember.user_id == User.id)
+            .where(ConversationMember.conversation_id == conversation.id, User.id != me.id)).all()
+        latest = db.scalar(select(Message).where(Message.conversation_id == conversation.id)
+            .order_by(Message.created_at.desc()).limit(1))
+        results.append({"conversation_id": conversation.id,
+            "participants": [{"id": u.id, "username": u.username} for u in peers],
+            "last_message": None if latest is None else serialize_message(latest)})
+    return {"conversations": results}
+
+
+@app.post("/conversations/{conversation_id}/messages", status_code=201)
+def send_message(conversation_id: str, payload: MessageCreateIn, me: User = Depends(current_user), db: Session = Depends(get_db)):
+    member_or_404(db, conversation_id, me.id)
+    peer_ids = db.scalars(select(ConversationMember.user_id).where(
+        ConversationMember.conversation_id == conversation_id, ConversationMember.user_id != me.id)).all()
+    if any(blocked_either_way(db, me.id, peer_id) for peer_id in peer_ids):
+        raise HTTPException(status_code=403, detail="Messaging unavailable")
+    existing = db.scalar(select(Message).where(Message.sender_user_id == me.id,
+        Message.client_message_id == payload.client_message_id))
+    if existing:
+        if existing.conversation_id != conversation_id or existing.body != payload.body:
+            raise HTTPException(status_code=409, detail="Client message ID was already used")
+        return {"message": serialize_message(existing), "duplicate": True}
+    message = Message(conversation_id=conversation_id, sender_user_id=me.id,
+        client_message_id=payload.client_message_id, body=payload.body)
+    db.add(message)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        existing = db.scalar(select(Message).where(Message.sender_user_id == me.id,
+            Message.client_message_id == payload.client_message_id))
+        if existing and existing.conversation_id == conversation_id and existing.body == payload.body:
+            return {"message": serialize_message(existing), "duplicate": True}
+        raise HTTPException(status_code=409, detail="Message ID conflict")
+    db.refresh(message)
+    return {"message": serialize_message(message), "duplicate": False}
+
+
+@app.get("/conversations/{conversation_id}/messages")
+def get_messages(conversation_id: str, before: str | None = None,
+    limit: int = Query(default=50, ge=1, le=100), me: User = Depends(current_user), db: Session = Depends(get_db)):
+    member_or_404(db, conversation_id, me.id)
+    query = select(Message).where(Message.conversation_id == conversation_id)
+    if before:
+        try:
+            cursor = datetime.fromisoformat(before)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid before timestamp")
+        query = query.where(Message.created_at < cursor)
+    rows = db.scalars(query.order_by(Message.created_at.desc()).limit(limit)).all()
+    return {"messages": [serialize_message(row) for row in reversed(rows)]}
+
+
+@app.post("/users/{target_id}/block")
+def block_user(target_id: str, me: User = Depends(current_user), db: Session = Depends(get_db)):
+    if target_id == me.id or db.get(User, target_id) is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    exists = db.scalar(select(UserBlock.id).where(UserBlock.blocker_id == me.id, UserBlock.blocked_id == target_id))
+    if not exists:
+        db.add(UserBlock(blocker_id=me.id, blocked_id=target_id))
+        db.commit()
+    return {"status": "blocked"}
+
+
+@app.delete("/users/{target_id}/block")
+def unblock_user(target_id: str, me: User = Depends(current_user), db: Session = Depends(get_db)):
+    block = db.scalar(select(UserBlock).where(UserBlock.blocker_id == me.id, UserBlock.blocked_id == target_id))
+    if block:
+        db.delete(block)
+        db.commit()
+    return {"status": "unblocked"}
+
+
+@app.post("/users/{target_id}/report", status_code=201)
+def report_user(target_id: str, payload: ReportIn, me: User = Depends(current_user), db: Session = Depends(get_db)):
+    if target_id == me.id or db.get(User, target_id) is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    db.add(UserReport(reporter_id=me.id, reported_id=target_id, reason=payload.reason.strip()))
+    db.commit()
+    return {"status": "received"}
