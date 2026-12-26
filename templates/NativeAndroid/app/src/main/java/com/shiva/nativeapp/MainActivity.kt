@@ -1,12 +1,7 @@
 package com.shiva.nativeapp
-
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.Image
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.layout.ContentScale
-import kotlinx.coroutines.delay
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -14,247 +9,72 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-
-private val FixerPurple = Color(0xFF6845E8)
-private val FixerBlue = Color(0xFF168CF5)
-private val Page = Color(0xFFF8F8FC)
-private val Ink = Color(0xFF17172A)
-private val Muted = Color(0xFF85859A)
-
-class MainActivity : ComponentActivity() {
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        setContent { FixerApp() }
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+private val Purple=Color(0xFF6845E8);private val Page=Color(0xFFF8F8FC);private val Ink=Color(0xFF17172A);private val Muted=Color(0xFF85859A)
+class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);setContent{FixerApp()}}}
+@Composable private fun FixerApp(){
+ val ctx= LocalContext.current;val scope= rememberCoroutineScope()
+ var session by remember{mutableStateOf(FixerSessionStore.load(ctx))}
+ var mode by remember{mutableStateOf("Login")};var base by remember{mutableStateOf("")};var user by remember{mutableStateOf("")};var pass by remember{mutableStateOf("")};var recovery by remember{mutableStateOf("")};var newPass by remember{mutableStateOf("")}
+ var busy by remember{mutableStateOf(false)};var error by remember{mutableStateOf("")};var info by remember{mutableStateOf("")};var recoveryKey by remember{mutableStateOf("")}
+ var inbox by remember{mutableStateOf(emptyList<FixerConversation>())};var query by remember{mutableStateOf("")};var results by remember{mutableStateOf(emptyList<FixerPeer>())};var active by remember{mutableStateOf<FixerConversation?>(null)};var messages by remember{mutableStateOf(emptyList<FixerMessage>())};var myId by remember{mutableStateOf("")}
+ suspend fun task(block:suspend()->Unit){busy=true;error="";try{block()}catch(e:Exception){error=e.message?:"Something went wrong"}finally{busy=false}}
+ suspend fun refreshInbox(s:FixerSession){inbox=withContext(Dispatchers.IO){FixerApi.conversations(s.baseUrl,s.token)}}
+ suspend fun refreshMessages(s:FixerSession,c:FixerConversation){messages=withContext(Dispatchers.IO){FixerApi.messages(s.baseUrl,s.token,c.id)};withContext(Dispatchers.IO){messages.filter{it.senderId!=myId}.forEach{runCatching{FixerApi.markRead(s.baseUrl,s.token,it.id)}}}}
+ LaunchedEffect(session?.token){session?.let{s->runCatching{refreshInbox(s)}.onFailure{error=it.message?:"Unable to load inbox"}}}
+ MaterialTheme(colorScheme=lightColorScheme(primary=Purple,background=Page,surface=Color.White,onBackground=Ink,onSurface=Ink)){
+  if(session==null){
+   Column(Modifier.fillMaxSize().background(Page).padding(22.dp),verticalArrangement=Arrangement.Center){
+    Text("FIXER",fontSize=32.sp,fontWeight=FontWeight.ExtraBold,color=Ink);Text("Some conversations deserve another chance.",color=Muted,fontSize=12.sp)
+    Spacer(Modifier.height(24.dp));Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){listOf("Login","Create account","Recover").forEach{FilterChip(mode==it,{mode=it},label={Text(it)})}}
+    OutlinedTextField(base,{base=it},Modifier.fillMaxWidth(),label={Text("FIXER API URL (https://...)")},singleLine=true)
+    OutlinedTextField(user,{user=it},Modifier.fillMaxWidth(),label={Text("Unique username")},singleLine=true)
+    if(mode=="Recover"){OutlinedTextField(recovery,{recovery=it},Modifier.fillMaxWidth(),label={Text("Recovery key")},singleLine=true);OutlinedTextField(newPass,{newPass=it},Modifier.fillMaxWidth(),label={Text("New password (10+ characters)")},visualTransformation=PasswordVisualTransformation())}
+    else OutlinedTextField(pass,{pass=it},Modifier.fillMaxWidth(),label={Text("Password (10+ characters)")},visualTransformation=PasswordVisualTransformation(),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),singleLine=true)
+    Spacer(Modifier.height(12.dp));Button(onClick={scope.launch{task{
+     if(mode=="Recover"){withContext(Dispatchers.IO){FixerApi.recover(base,user,recovery,newPass)};info="Password updated. Sign in now."}
+     else{val data=withContext(Dispatchers.IO){if(mode=="Login")FixerApi.login(base,user,pass)else FixerApi.register(base,user,pass)}
+      val token=data.getString("access_token");val u=data.getJSONObject("user").getString("username");myId=data.getJSONObject("user").optString("id")
+      FixerSessionStore.save(ctx,base,u,token);session=FixerSession(base.trimEnd('/'),u,token)
+      if(mode=="Create account")recoveryKey=data.getString("recovery_key")
+     }
+    } }},enabled=!busy&&base.startsWith("https://")&&user.length>=3&&(if(mode=="Recover")recovery.isNotBlank()&&newPass.length>=10 else pass.length>=10),modifier=Modifier.fillMaxWidth()){Text(if(busy)"Please wait…" else mode)}
+    if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error);if(info.isNotBlank())Text(info,color=Purple)
+    Text("No phone, email or Google login required. Save your recovery key safely.",color=Muted,fontSize=11.sp)
+   }
+  }else if(active==null){
+   Column(Modifier.fillMaxSize().background(Page)){
+    Row(Modifier.fillMaxWidth().background(Color.White).padding(16.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("FIXER",fontSize=25.sp,fontWeight=FontWeight.ExtraBold);Text("@"+session!!.username,color=Muted,fontSize=12.sp)};TextButton(onClick={scope.launch{task{refreshInbox(session!!)}}}){Text("Refresh")};TextButton(onClick={FixerSessionStore.clear(ctx);session=null;inbox=emptyList()}){Text("Logout")}}
+    Column(Modifier.padding(16.dp)){Text("Find people",fontWeight=FontWeight.Bold,fontSize=19.sp);Row(verticalAlignment=Alignment.CenterVertically){OutlinedTextField(query,{query=it},Modifier.weight(1f),label={Text("Search username")},singleLine=true);Button(onClick={scope.launch{task{results=withContext(Dispatchers.IO){FixerApi.search(session!!.baseUrl,session!!.token,query.trim())}}},enabled=!busy&&query.isNotBlank()){Text("Search")}}
+     results.forEach{peer->Row(Modifier.fillMaxWidth().clickable{scope.launch{task{val id=withContext(Dispatchers.IO){FixerApi.openConversation(session!!.baseUrl,session!!.token,peer.username)};val c=FixerConversation(id,peer.username,"");active=c;refreshMessages(session!!,c);refreshInbox(session!!)}}}.padding(8.dp),verticalAlignment=Alignment.CenterVertically){Text("@"+peer.username,Modifier.weight(1f));TextButton(onClick={scope.launch{task{val id=withContext(Dispatchers.IO){FixerApi.openConversation(session!!.baseUrl,session!!.token,peer.username)};val c=FixerConversation(id,peer.username,"");active=c;refreshMessages(session!!,c)}}}){Text("Message")}}}
     }
-}
-
-private data class ChatPreview(
-    val name: String,
-    val message: String,
-    val time: String,
-    val initials: String,
-    val color: Color,
-    val unread: Int = 0
-)
-
-@Composable
-private fun FixerApp() {
-    var showSplash by remember { mutableStateOf(true) }
-    LaunchedEffect(Unit) {
-        delay(1400)
-        showSplash = false
-    }
-    var selectedTab by remember { mutableStateOf("Chats") }
-    val previews = listOf(
-        ChatPreview("Aarav", "Your conversations will feel at home here.", "9:41", "A", Color(0xFFE9DFFF), 2),
-        ChatPreview("Maya", "A place for the people who matter.", "Yesterday", "M", Color(0xFFFFE6DC)),
-        ChatPreview("FIXER Community", "Your groups and communities, together.", "Tue", "F", Color(0xFFDDEBFF))
-    )
-
-    MaterialTheme(
-        colorScheme = lightColorScheme(
-            primary = FixerPurple,
-            secondary = FixerBlue,
-            background = Page,
-            surface = Color.White,
-            onBackground = Ink,
-            onSurface = Ink
-        )
-    ) {
-        if (showSplash) {
-            FixerSplashScreen()
-        } else {
-        Scaffold(
-            containerColor = Page,
-            bottomBar = {
-                NavigationBar(containerColor = Color.White, tonalElevation = 2.dp) {
-                    val tabs = listOf("Chats", "Updates", "Communities", "You")
-                    tabs.forEach { tab ->
-                        NavigationBarItem(
-                            selected = selectedTab == tab,
-                            onClick = { selectedTab = tab },
-                            icon = {
-                                Text(
-                                    when (tab) {
-                                        "Chats" -> "●"
-                                        "Updates" -> "◉"
-                                        "Communities" -> "◎"
-                                        else -> "○"
-                                    },
-                                    fontSize = 19.sp,
-                                    color = if (selectedTab == tab) FixerPurple else Muted
-                                )
-                            },
-                            label = { Text(tab, fontSize = 10.sp, maxLines = 1) },
-                            alwaysShowLabel = true
-                        )
-                    }
-                }
-            }
-        ) { padding ->
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Color.White)
-                        .padding(horizontal = 20.dp, vertical = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("FIXER", fontSize = 25.sp, fontWeight = FontWeight.ExtraBold, color = Ink, letterSpacing = 1.sp)
-                        Text("Some conversations deserve another chance.", fontSize = 10.sp, color = Muted)
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(42.dp)
-                            .background(Color(0xFFF0EBFF), CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("F", color = FixerPurple, fontWeight = FontWeight.Bold, fontSize = 20.sp)
-                    }
-                }
-
-                when (selectedTab) {
-                    "Chats" -> {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 20.dp, vertical = 17.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Messages", fontSize = 23.sp, fontWeight = FontWeight.Bold, color = Ink, modifier = Modifier.weight(1f))
-                            Text("＋", fontSize = 27.sp, color = FixerPurple)
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 20.dp)
-                                .background(Color.White, RoundedCornerShape(14.dp))
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("⌕", fontSize = 22.sp, color = Muted)
-                            Spacer(Modifier.width(10.dp))
-                            Text("Search conversations", color = Muted, fontSize = 14.sp)
-                        }
-                        Text(
-                            "YOUR PEOPLE",
-                            color = Muted,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.4.sp,
-                            modifier = Modifier.padding(start = 20.dp, top = 22.dp, bottom = 12.dp)
-                        )
-                        LazyColumn(modifier = Modifier.fillMaxSize()) {
-                            items(previews) { chat ->
-                                ChatRow(chat)
-                            }
-                            item {
-                                Text(
-                                    "Preview conversations — live messaging is the next development milestone.",
-                                    color = Muted,
-                                    fontSize = 11.sp,
-                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp)
-                                )
-                            }
-                        }
-                    }
-                    "Updates" -> SimpleSection("Updates", "Stories and status updates will live here.")
-                    "Communities" -> SimpleSection("Communities", "Find your people and join conversations.")
-                    else -> SimpleSection("Your profile", "Your FIXER identity and account settings.")
-                }
-            }
-        }
-        }
-    }
-}
-
-@Composable
-private fun FixerSplashScreen() {
-    Box(
-        modifier = Modifier.fillMaxSize().background(Color.White),
-        contentAlignment = Alignment.Center
-    ) {
-        Image(
-            painter = painterResource(id = R.drawable.fixer_logo),
-            contentDescription = "FIXER logo",
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp),
-            contentScale = ContentScale.Fit
-        )
-    }
-}
-
-@Composable
-private fun ChatRow(chat: ChatPreview) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { }
-            .padding(horizontal = 20.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size(52.dp)
-                .background(chat.color, CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(chat.initials, color = FixerPurple, fontWeight = FontWeight.Bold, fontSize = 19.sp)
-        }
-        Spacer(Modifier.width(13.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(chat.name, color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-            Spacer(Modifier.height(4.dp))
-            Text(chat.message, color = Muted, fontSize = 12.sp, maxLines = 1)
-        }
-        Column(horizontalAlignment = Alignment.End) {
-            Text(chat.time, color = Muted, fontSize = 10.sp)
-            if (chat.unread > 0) {
-                Spacer(Modifier.height(6.dp))
-                Box(
-                    modifier = Modifier
-                        .background(FixerPurple, CircleShape)
-                        .padding(horizontal = 7.dp, vertical = 3.dp)
-                ) {
-                    Text(chat.unread.toString(), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SimpleSection(title: String, subtitle: String) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Box(
-            modifier = Modifier
-                .size(74.dp)
-                .background(Color(0xFFF0EBFF), CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Text("F", color = FixerPurple, fontWeight = FontWeight.ExtraBold, fontSize = 32.sp)
-        }
-        Spacer(Modifier.height(18.dp))
-        Text(title, color = Ink, fontWeight = FontWeight.Bold, fontSize = 22.sp)
-        Spacer(Modifier.height(8.dp))
-        Text(subtitle, color = Muted, fontSize = 13.sp)
-    }
+    HorizontalDivider();Text("Your conversations",Modifier.padding(16.dp),fontWeight=FontWeight.Bold,fontSize=19.sp)
+    if(inbox.isEmpty())Text("No chats yet. Search a username to start.",Modifier.padding(18.dp),color=Muted)
+    LazyColumn{items(inbox){c->Row(Modifier.fillMaxWidth().clickable{scope.launch{task{active=c;refreshMessages(session!!,c)}}}.padding(16.dp),verticalAlignment=Alignment.CenterVertically){Box(Modifier.size(44.dp).background(Color(0xFFE9DFFF),CircleShape),contentAlignment=Alignment.Center){Text(c.peer.take(1).uppercase(),color=Purple,fontWeight=FontWeight.Bold)};Spacer(Modifier.width(12.dp));Column{Text(c.peer,fontWeight=FontWeight.SemiBold);Text(c.lastMessage.ifBlank{"Start a conversation"},color=Muted,fontSize=12.sp)}};HorizontalDivider()}}}
+   }
+  }else{
+   var draft by remember(active?.id){mutableStateOf("")}
+   Column(Modifier.fillMaxSize().background(Page)){
+    Row(Modifier.fillMaxWidth().background(Color.White).padding(10.dp),verticalAlignment=Alignment.CenterVertically){TextButton(onClick={active=null;messages=emptyList();scope.launch{task{refreshInbox(session!!)}}}){Text("Back")};Text(active!!.peer,Modifier.weight(1f),fontSize=18.sp,fontWeight=FontWeight.Bold);TextButton(onClick={scope.launch{task{refreshMessages(session!!,active!!)}}}){Text("Refresh")}}
+    LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(12.dp)){items(messages){m->Row(Modifier.fillMaxWidth(),horizontalArrangement=if(m.senderId==myId)Arrangement.End else Arrangement.Start){Surface(color=if(m.senderId==myId)Color(0xFFEDE7FF) else Color.White,shape=RoundedCornerShape(16.dp),modifier=Modifier.padding(vertical=4.dp).widthIn(max=300.dp)){Text(if(m.deleted)"Message deleted" else m.body,Modifier.padding(12.dp),color=Ink)}}}}
+    if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error,modifier=Modifier.padding(8.dp))
+    Row(Modifier.fillMaxWidth().background(Color.White).padding(8.dp),verticalAlignment=Alignment.CenterVertically){OutlinedTextField(draft,{draft=it},Modifier.weight(1f),placeholder={Text("Message…")},maxLines=4);Spacer(Modifier.width(8.dp));Button(onClick={val body=draft.trim();if(body.isNotEmpty()){scope.launch{task{withContext(Dispatchers.IO){FixerApi.send(session!!.baseUrl,session!!.token,active!!.id,body)};refreshMessages(session!!,active!!);refreshInbox(session!!)}};draft=""}},enabled=!busy&&draft.isNotBlank()){Text("Send")}}
+   }
+  }
+ }
+ if(recoveryKey.isNotBlank())AlertDialog(onDismissRequest={},title={Text("Your one-time recovery key")},text={Text("Save this key safely. It cannot be shown again.\\n\\n"+recoveryKey,fontWeight=FontWeight.SemiBold)},confirmButton={TextButton(onClick={recoveryKey=""}){Text("I saved it")}})
 }
