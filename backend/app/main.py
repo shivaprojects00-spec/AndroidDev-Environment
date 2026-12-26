@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.database import Base, engine, get_db
 from app.models import Conversation, ConversationMember, Message, MessageReaction, User, UserBlock, UserReport
-from app.schemas import ConversationCreateIn, LoginIn, MessageCreateIn, ReactionIn, RecoverIn, RegisterIn, ReportIn
+from app.schemas import ConversationCreateIn, LoginIn, MessageCreateIn, MessageEditIn, ReactionIn, RecoverIn, RegisterIn, ReportIn
 from app.security import create_access_token, decode_access_token, hash_secret, new_recovery_key, verify_secret
 
 @asynccontextmanager
@@ -257,7 +257,7 @@ def mark_read(message_id: str, me: User = Depends(current_user), db: Session = D
 
 
 @app.patch("/messages/{message_id}")
-def edit_message(message_id: str, payload: MessageCreateIn, me: User = Depends(current_user), db: Session = Depends(get_db)):
+def edit_message(message_id: str, payload: MessageEditIn, me: User = Depends(current_user), db: Session = Depends(get_db)):
     message = db.get(Message, message_id)
     if message is None or message.deleted_at is not None:
         raise HTTPException(status_code=404, detail="Message not found")
