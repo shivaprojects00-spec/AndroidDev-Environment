@@ -317,29 +317,37 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
           val current=session!!
           val conversation=active!!
           val clientId=UUID.randomUUID().toString().replace("-","")
+          val earlierPending=withContext(Dispatchers.IO) {
+           FixerOutbox(ctx).use { it.pending(current.userId) }
+          }
           withContext(Dispatchers.IO) {
            FixerOutbox(ctx).use { it.enqueue(current.userId,conversation.id,body,clientId) }
           }
           messages=messages+FixerMessage("local:"+clientId,current.userId,body,false,null,null,true)
-          try {
-           withContext(Dispatchers.IO) {
-            FixerApi.send(current.baseUrl,current.token,conversation.id,body,clientId)
-            FixerOutbox(ctx).use { it.remove(clientId) }
-           }
-           refreshMessages(current,conversation)
-           refreshInbox(current)
-          } catch (e:FixerApiException) {
-           if (e.statusCode in 400..499 && e.statusCode != 401) {
-            withContext(Dispatchers.IO) { FixerOutbox(ctx).use { it.remove(clientId) } }
-            messages=messages.filterNot { it.id=="local:"+clientId }
-            error=e.message ?: "Message could not be sent."
-           } else {
+          if (earlierPending.isNotEmpty()) {
+           FixerOutboxScheduler.enqueue(ctx)
+           error="Message queued behind earlier messages and will send in order."
+          } else {
+           try {
+            withContext(Dispatchers.IO) {
+             FixerApi.send(current.baseUrl,current.token,conversation.id,body,clientId)
+             FixerOutbox(ctx).use { it.remove(clientId) }
+            }
+            refreshMessages(current,conversation)
+            refreshInbox(current)
+           } catch (e:FixerApiException) {
+            if (e.statusCode in 400..499 && e.statusCode != 401) {
+             withContext(Dispatchers.IO) { FixerOutbox(ctx).use { it.remove(clientId) } }
+             messages=messages.filterNot { it.id=="local:"+clientId }
+             error=e.message ?: "Message could not be sent."
+            } else {
+             FixerOutboxScheduler.enqueue(ctx)
+             error="Message saved securely. It will retry when internet returns."
+            }
+           } catch (_:Exception) {
             FixerOutboxScheduler.enqueue(ctx)
             error="Message saved securely. It will retry when internet returns."
            }
-          } catch (_:Exception) {
-           FixerOutboxScheduler.enqueue(ctx)
-           error="Message saved securely. It will retry when internet returns."
           }
          }
         }
