@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.database import Base, SessionLocal, engine, get_db
 from app.models import AuthChallenge, Conversation, ConversationMember, DeviceCredential, Message, MessageReaction, User, UserBlock, UserReport
 from app.schemas import ConversationCreateIn, DeviceChallengeIn, DeviceProofIn, DeviceRecoverIn, MessageCreateIn, MessageEditIn, ReactionIn, ReportIn
-from app.security import create_access_token, decode_access_token, device_fingerprint, hash_secret, new_recovery_key, validate_device_public_key, verify_device_signature, verify_secret
+from app.security import create_access_token, decode_access_claims, decode_access_token, device_fingerprint, hash_secret, new_recovery_key, validate_device_public_key, verify_device_signature, verify_secret
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
@@ -61,12 +61,16 @@ connections = ConnectionManager()
 def current_user(credentials: HTTPAuthorizationCredentials | None = Depends(bearer), db: Session = Depends(get_db)) -> User:
     if credentials is None:
         raise HTTPException(status_code=401, detail="Authentication required")
-    user_id = decode_access_token(credentials.credentials)
-    if not user_id:
+    claims = decode_access_claims(credentials.credentials)
+    if not claims:
         raise HTTPException(status_code=401, detail="Invalid or expired session")
-    user = db.get(User, user_id)
-    if user is None or not user.is_active:
-        raise HTTPException(status_code=401, detail="Account unavailable")
+    user = db.get(User, claims["sub"])
+    device = db.scalar(select(DeviceCredential).where(
+        DeviceCredential.user_id == claims["sub"],
+        DeviceCredential.fingerprint == claims["device"],
+        DeviceCredential.revoked_at.is_(None)))
+    if user is None or not user.is_active or device is None:
+        raise HTTPException(status_code=401, detail="Account or device session unavailable")
     return user
 
 
@@ -188,7 +192,7 @@ def register_device(payload: DeviceProofIn, db: Session = Depends(get_db)):
         raise HTTPException(status_code=409, detail="Username is already taken")
     db.refresh(user)
     return {"user": {"id": user.id, "username": user.username},
-            "access_token": create_access_token(user.id), "token_type": "bearer",
+            "access_token": create_access_token(user.id, device_fingerprint(challenge.public_key)), "token_type": "bearer",
             "recovery_key": recovery_key,
             "recovery_key_notice": "Save this recovery key safely. It is shown only once."}
 
@@ -208,7 +212,7 @@ def login_device(payload: DeviceProofIn, db: Session = Depends(get_db)):
         raise HTTPException(status_code=401, detail="Device credential is not active")
     challenge.consumed_at = datetime.now(timezone.utc)
     db.commit()
-    return {"access_token": create_access_token(user.id), "token_type": "bearer",
+    return {"access_token": create_access_token(user.id, fingerprint), "token_type": "bearer",
             "user": {"id": user.id, "username": user.username}}
 
 
@@ -489,13 +493,18 @@ async def websocket_endpoint(websocket: WebSocket):
     """Authenticated event stream. Tokens are sent in the Authorization header."""
     authorization = websocket.headers.get("authorization", "")
     scheme, _, token = authorization.partition(" ")
-    user_id = decode_access_token(token) if scheme.lower() == "bearer" else None
-    if not user_id:
+    claims = decode_access_claims(token) if scheme.lower() == "bearer" else None
+    if not claims:
         await websocket.close(code=4401)
         return
+    user_id = claims["sub"]
     with SessionLocal() as db:
         user = db.get(User, user_id)
-        if user is None or not user.is_active:
+        device = db.scalar(select(DeviceCredential).where(
+            DeviceCredential.user_id == user_id,
+            DeviceCredential.fingerprint == claims["device"],
+            DeviceCredential.revoked_at.is_(None)))
+        if user is None or not user.is_active or device is None:
             await websocket.close(code=4401)
             return
     await connections.connect(user_id, websocket)
