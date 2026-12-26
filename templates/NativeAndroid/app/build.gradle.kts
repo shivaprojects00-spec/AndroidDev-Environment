@@ -39,11 +39,11 @@ val prepareFixerLauncherIcon by tasks.registering {
     val sourceImage = File("/storage/emulated/0/Pictures/file_00000000069c921183a836a16c985ed0.png")
     val targetImage = file("src/main/res/mipmap-nodpi/ic_launcher.png")
     val splashImage = file("src/main/res/drawable-nodpi/fixer_logo.png")
-    inputs.file(sourceImage)
     outputs.files(targetImage, splashImage)
     doLast {
         if (!sourceImage.exists()) {
-            throw GradleException("FIXER logo not found. Keep the supplied PNG in Android/Pictures with its original filename.")
+            println("FIXER supplied logo is not mounted; using checked-in vector fallback for this build.")
+            return
         }
         targetImage.parentFile.mkdirs()
         splashImage.parentFile.mkdirs()
