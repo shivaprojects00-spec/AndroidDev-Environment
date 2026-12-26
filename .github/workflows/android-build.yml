@@ -38,6 +38,9 @@ jobs:
       - name: Build debug APK
         working-directory: templates/NativeAndroid
         run: |
+          # The checked-in override is specific to the user's Termux installation.
+          # GitHub's Ubuntu runner must use the official Maven AAPT2 binary instead.
+          sed -i '/^android\.aapt2FromMavenOverride=/d' gradle.properties
           gradle assembleDebug --no-daemon --stacktrace
 
       - name: Upload debug APK
