@@ -47,7 +47,7 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
  LaunchedEffect(Unit){delay(1200);showSplash=false}
  var mode by remember{mutableStateOf("Login")};var base by remember{mutableStateOf(FixerSessionStore.lastBaseUrl(ctx))};var user by remember{mutableStateOf("")};var pass by remember{mutableStateOf("")};var recovery by remember{mutableStateOf("")};var newPass by remember{mutableStateOf("")}
  var busy by remember{mutableStateOf(false)};var error by remember{mutableStateOf("")};var info by remember{mutableStateOf("")};var recoveryKey by remember{mutableStateOf("")}
- var inbox by remember{mutableStateOf(emptyList<FixerConversation>())};var query by remember{mutableStateOf("")};var results by remember{mutableStateOf(emptyList<FixerPeer>())};var active by remember{mutableStateOf<FixerConversation?>(null)};var messages by remember{mutableStateOf(emptyList<FixerMessage>())};var myId by remember{mutableStateOf(session?.userId.orEmpty())}
+ var inbox by remember{mutableStateOf(emptyList<FixerConversation>())};var blockedIds by remember{mutableStateOf(emptySet<String>())};var query by remember{mutableStateOf("")};var results by remember{mutableStateOf(emptyList<FixerPeer>())};var active by remember{mutableStateOf<FixerConversation?>(null)};var messages by remember{mutableStateOf(emptyList<FixerMessage>())};var myId by remember{mutableStateOf(session?.userId.orEmpty())}
  val realtime = remember { FixerRealtime() }
  val latestActive by rememberUpdatedState(active)
  suspend fun task(block:suspend()->Unit){busy=true;error="";try{block()}catch(e:Exception){error=e.message?:"Something went wrong"}finally{busy=false}}
@@ -58,7 +58,7 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
   messages=serverMessages+queued.map{FixerMessage("local:"+it.clientMessageId,s.userId,it.body,false,null,null,true)}
   withContext(Dispatchers.IO){serverMessages.filter{it.senderId!=s.userId}.forEach{runCatching{FixerApi.markRead(s.baseUrl,s.token,it.id)}}}
  }
- LaunchedEffect(session?.token){session?.let{s->runCatching{refreshInbox(s)}.onFailure{error=it.message?:"Unable to load inbox"}}}
+ LaunchedEffect(session?.token){session?.let{s->runCatching{refreshInbox(s);blockedIds=withContext(Dispatchers.IO){FixerApi.blockedUsers(s.baseUrl,s.token)}}.onFailure{error=it.message?:"Unable to load inbox"}}}
  LaunchedEffect(session?.token, active?.id) {
   val currentSession=session
   val opened=active
@@ -81,6 +81,7 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
       scope.launch {
        FixerSessionStore.clear(ctx)
        session = null
+       blockedIds = emptySet()
        error = "Session expired. Sign in again to continue."
       }
      } else if (type == "message.new" || type == "message.delivered" || type == "message.read") {
@@ -239,6 +240,10 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
    }
   } else {
    var draft by remember(active?.id) { mutableStateOf("") }
+   var moreMenuExpanded by remember(active?.id) { mutableStateOf(false) }
+   var showReportDialog by remember(active?.id) { mutableStateOf(false) }
+   var reportReason by remember(active?.id) { mutableStateOf("") }
+   val isPeerBlocked = active!!.peerId in blockedIds
    val messageListState = rememberLazyListState()
    LaunchedEffect(messages.size) {
     if (messages.isNotEmpty()) messageListState.animateScrollToItem(messages.lastIndex)
@@ -255,8 +260,41 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
      }) { Text("Back") }
      Text(active!!.peer, Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.Bold)
      TextButton(onClick = { scope.launch { task { refreshMessages(session!!, active!!) } } }) { Text("Refresh") }
+     Box {
+      TextButton(onClick = { moreMenuExpanded = true }) { Text("More") }
+      DropdownMenu(expanded = moreMenuExpanded, onDismissRequest = { moreMenuExpanded = false }) {
+       DropdownMenuItem(
+        text = { Text(if (isPeerBlocked) "Unblock user" else "Block user") },
+        onClick = {
+         moreMenuExpanded = false
+         scope.launch {
+          task {
+           val current = session!!
+           val peerId = active!!.peerId
+           withContext(Dispatchers.IO) {
+            if (isPeerBlocked) FixerApi.unblockUser(current.baseUrl,current.token,peerId)
+            else FixerApi.blockUser(current.baseUrl,current.token,peerId)
+           }
+           blockedIds = if (isPeerBlocked) blockedIds - peerId else blockedIds + peerId
+           info = if (isPeerBlocked) "User unblocked." else "User blocked. Messaging is disabled."
+          }
+         }
+        }
+       )
+       DropdownMenuItem(
+        text = { Text("Report user") },
+        onClick = {
+         moreMenuExpanded = false
+         reportReason = ""
+         showReportDialog = true
+        }
+       )
+      }
+     }
     }
 
+    if (isPeerBlocked) Text("You blocked this user. Unblock them to send messages.",color=Muted,modifier=Modifier.padding(horizontal=16.dp,vertical=6.dp))
+    if (info.isNotBlank()) Text(info,color=Purple,modifier=Modifier.padding(horizontal=16.dp,vertical=4.dp))
     LazyColumn(state=messageListState,modifier=Modifier.weight(1f).fillMaxWidth().padding(12.dp)) {
      items(messages) { message ->
       Row(
@@ -292,6 +330,46 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
      }
     }
 
+    if (showReportDialog) {
+     AlertDialog(
+      onDismissRequest = { showReportDialog = false },
+      title = { Text("Report ${active!!.peer}") },
+      text = {
+       Column {
+        Text("Tell us why you are reporting this account.")
+        OutlinedTextField(
+         value = reportReason,
+         onValueChange = { reportReason = it },
+         label = { Text("Reason") },
+         maxLines = 4
+        )
+       }
+      },
+      confirmButton = {
+       TextButton(
+        enabled = reportReason.isNotBlank() && !busy,
+        onClick = {
+         val reason = reportReason.trim()
+         showReportDialog = false
+         scope.launch {
+          task {
+           val current = session!!
+           val peerId = active!!.peerId
+           withContext(Dispatchers.IO) {
+            FixerApi.reportUser(current.baseUrl,current.token,peerId,reason)
+           }
+           info = "Report submitted. Thank you."
+          }
+         }
+        }
+       ) { Text("Submit report") }
+      },
+      dismissButton = {
+       TextButton(onClick = { showReportDialog = false }) { Text("Cancel") }
+      }
+     )
+    }
+
     if (error.isNotBlank()) {
      Text(error, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(8.dp))
     }
@@ -305,7 +383,8 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
       onValueChange = { draft = it },
       modifier = Modifier.weight(1f),
       placeholder = { Text("Message…") },
-      maxLines = 4
+      maxLines = 4,
+      enabled = !isPeerBlocked
      )
      Spacer(Modifier.width(8.dp))
      Button(
@@ -328,7 +407,7 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
         draft = ""
        }
       },
-      enabled = !busy && draft.isNotBlank()
+      enabled = !busy && !isPeerBlocked && draft.isNotBlank()
      ) { Text("Send") }
     }
    }
