@@ -50,6 +50,13 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
  var busy by remember{mutableStateOf(false)};var error by remember{mutableStateOf("")};var info by remember{mutableStateOf("")};var recoveryKey by remember{mutableStateOf("")}
  var inbox by remember{mutableStateOf(emptyList<FixerConversation>())};var blockedIds by remember{mutableStateOf(emptySet<String>())};var query by remember{mutableStateOf("")};var results by remember{mutableStateOf(emptyList<FixerPeer>())};var active by remember{mutableStateOf<FixerConversation?>(null)};var messages by remember{mutableStateOf(emptyList<FixerMessage>())};var myId by remember{mutableStateOf(session?.userId.orEmpty())}
  val realtime = remember { FixerRealtime() }
+ fun expireSession() {
+  FixerOutboxScheduler.cancel(ctx)
+  FixerSessionStore.clear(ctx)
+  session = null
+  blockedIds = emptySet()
+  error = "Session expired. Sign in again to continue."
+ }
  val latestActive by rememberUpdatedState(active)
  suspend fun task(block:suspend()->Unit){busy=true;error="";try{block()}catch(e:Exception){if(e is FixerApiException && e.statusCode==401)expireSession() else error=e.message?:"Something went wrong"}finally{busy=false}}
  suspend fun refreshInbox(s:FixerSession){inbox=withContext(Dispatchers.IO){FixerApi.conversations(s.baseUrl,s.token)}}
