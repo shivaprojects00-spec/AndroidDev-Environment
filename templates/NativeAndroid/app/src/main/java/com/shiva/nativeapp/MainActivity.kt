@@ -319,6 +319,7 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
          if (message.senderId == myId) {
           Text(
            when {
+            message.pending && message.failureReason != null -> "Not sent"
             message.pending -> "Queued · sending when connected"
             message.readAt != null -> "Read"
             message.deliveredAt != null -> "Delivered"
@@ -328,6 +329,35 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
            fontSize = 10.sp,
            modifier = Modifier.align(Alignment.End)
           )
+          if (message.failureReason != null && message.pending) {
+           Text("Not sent: " + message.failureReason, color = MaterialTheme.colorScheme.error, fontSize = 11.sp)
+           Row {
+            TextButton(onClick = {
+             val pendingId = message.id.removePrefix("local:")
+             scope.launch {
+              task {
+               withContext(Dispatchers.IO) {
+                FixerOutbox(ctx).use { it.clearFailure(pendingId) }
+               }
+               FixerOutboxScheduler.enqueue(ctx)
+               refreshMessages(session!!, active!!)
+              }
+             }
+            }) { Text("Retry") }
+            TextButton(onClick = {
+             val pendingId = message.id.removePrefix("local:")
+             scope.launch {
+              task {
+               withContext(Dispatchers.IO) {
+                FixerOutbox(ctx).use { it.remove(pendingId) }
+               }
+               FixerOutboxScheduler.enqueue(ctx)
+               refreshMessages(session!!, active!!)
+              }
+             }
+            }) { Text("Remove") }
+           }
+          }
          }
         }
        }
