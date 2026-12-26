@@ -2,7 +2,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone, timedelta
 import secrets
 
-from fastapi import Depends, FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import and_, delete, func, or_, select, text
 from sqlalchemy.exc import IntegrityError
@@ -12,6 +12,7 @@ from app.database import Base, SessionLocal, engine, get_db
 from app.models import AuthChallenge, Conversation, ConversationMember, DeviceCredential, Message, MessageReaction, User, UserBlock, UserReport
 from app.schemas import ConversationCreateIn, DeviceChallengeIn, DeviceProofIn, DeviceRecoverIn, MessageCreateIn, PushTokenIn, MessageEditIn, ReactionIn, ReportIn
 from app.security import create_access_token, decode_access_claims, device_fingerprint, hash_secret, new_recovery_key, validate_device_public_key, verify_device_signature, verify_secret
+from app.push import send_fcm_notification
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
@@ -345,7 +346,7 @@ def list_conversations(me: User = Depends(current_user), db: Session = Depends(g
 
 
 @app.post("/conversations/{conversation_id}/messages", status_code=201)
-async def send_message(conversation_id: str, payload: MessageCreateIn, me: User = Depends(current_user), db: Session = Depends(get_db)):
+async def send_message(conversation_id: str, payload: MessageCreateIn, background_tasks: BackgroundTasks, me: User = Depends(current_user), db: Session = Depends(get_db)):
     member_or_404(db, conversation_id, me.id)
     peer_ids = db.scalars(select(ConversationMember.user_id).where(
         ConversationMember.conversation_id == conversation_id, ConversationMember.user_id != me.id)).all()
@@ -371,6 +372,15 @@ async def send_message(conversation_id: str, payload: MessageCreateIn, me: User 
         raise HTTPException(status_code=409, detail="Message ID conflict")
     db.refresh(message)
     await connections.broadcast_message(db, conversation_id, message)
+    device_rows = db.scalars(select(DeviceCredential).where(
+        DeviceCredential.user_id.in_(peer_ids),
+        DeviceCredential.revoked_at.is_(None),
+        DeviceCredential.push_token.is_not(None))).all() if peer_ids else []
+    for device in device_rows:
+        if device.push_token and not connections.connections.get(device.user_id):
+            background_tasks.add_task(
+                send_fcm_notification, device.push_token, me.username, message.body, conversation_id
+            )
     return {"message": serialize_message(message), "duplicate": False}
 
 
