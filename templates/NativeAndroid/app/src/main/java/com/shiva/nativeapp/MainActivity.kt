@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -235,6 +236,10 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
    }
   } else {
    var draft by remember(active?.id) { mutableStateOf("") }
+   val messageListState = rememberLazyListState()
+   LaunchedEffect(messages.size) {
+    if (messages.isNotEmpty()) messageListState.animateScrollToItem(messages.lastIndex)
+   }
    Column(Modifier.fillMaxSize().background(Page)) {
     Row(
      Modifier.fillMaxWidth().background(Color.White).padding(10.dp),
@@ -249,7 +254,7 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
      TextButton(onClick = { scope.launch { task { refreshMessages(session!!, active!!) } } }) { Text("Refresh") }
     }
 
-    LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(12.dp)) {
+    LazyColumn(state=messageListState,modifier=Modifier.weight(1f).fillMaxWidth().padding(12.dp)) {
      items(messages) { message ->
       Row(
        Modifier.fillMaxWidth(),
