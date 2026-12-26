@@ -276,6 +276,24 @@ def test_websocket_delivers_messages_and_read_receipts():
 
 
 
+def test_device_recovery_expires_existing_websocket_sessions():
+    account, headers = register("SocketRecovery")
+    replacement_key = ec.generate_private_key(ec.SECP256R1())
+    challenge_response, _ = signed_device_request("SocketRecovery", "recover", replacement_key)
+    challenge = challenge_response.json()
+    signature = replacement_key.sign(challenge["challenge"].encode(), ec.ECDSA(hashes.SHA256()))
+    with client.websocket_connect("/ws", headers=headers) as socket:
+        assert socket.receive_json()["type"] == "connected"
+        recovered = client.post("/auth/recover-device", json={
+            "challenge_id": challenge["challenge_id"],
+            "signature": base64.b64encode(signature).decode("ascii"),
+            "recovery_key": account["recovery_key"],
+        })
+        assert recovered.status_code == 200
+        assert socket.receive_json() == {"type": "session.expired"}
+    assert client.get("/conversations", headers=headers).status_code == 401
+
+
 def test_websocket_rejects_missing_authentication():
     with pytest.raises(WebSocketDisconnect) as disconnected:
         with client.websocket_connect("/ws") as socket:
