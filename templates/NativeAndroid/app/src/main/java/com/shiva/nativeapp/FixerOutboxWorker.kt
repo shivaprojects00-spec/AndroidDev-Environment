@@ -35,7 +35,12 @@ class FixerOutboxWorker(
                         outbox.remove(message.clientMessageId)
                     }
                 } catch (e: FixerApiException) {
-                    return if (e.statusCode == 401 || e.statusCode in 400..499) Result.failure() else Result.retry()
+                    if (e.statusCode == 401) return Result.failure()
+                    if (e.statusCode in 400..499) {
+                        withContext(Dispatchers.IO) { outbox.remove(message.clientMessageId) }
+                    } else {
+                        return Result.retry()
+                    }
                 }
             }
             Result.success()
