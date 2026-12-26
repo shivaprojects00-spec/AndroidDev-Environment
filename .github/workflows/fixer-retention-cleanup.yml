@@ -35,4 +35,5 @@ jobs:
           FIXER_MESSAGE_SHARDS: ${{ secrets.FIXER_MESSAGE_SHARDS }}
         run: |
           test -n "$DATABASE_URL"
+          test -n "$FIXER_MESSAGE_SHARDS"
           python -m app.cleanup
