@@ -76,7 +76,7 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
   if(Build.VERSION.SDK_INT>=33 && ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){
    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
   }
-  runCatching{withContext(Dispatchers.IO){FixerPushNotifications.syncToken(ctx,s)}}
+  scope.launch(Dispatchers.IO){runCatching{FixerPushNotifications.syncToken(ctx,s)}}
   runCatching{refreshInbox(s);blockedIds=withContext(Dispatchers.IO){FixerApi.blockedUsers(s.baseUrl,s.token)}}.onFailure{if(it is FixerApiException && it.statusCode==401)expireSession() else error=it.message?:"Unable to load inbox"}
  }}
  LaunchedEffect(session?.token, active?.id) {
