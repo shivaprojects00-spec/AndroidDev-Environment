@@ -30,6 +30,13 @@ class MessageCreateIn(BaseModel):
 class ReportIn(BaseModel):
     reason: str = Field(min_length=3, max_length=500)
 
+    @field_validator("reason")
+    @classmethod
+    def report_reason_must_not_be_whitespace(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Report reason cannot be empty")
+        return value
+
 
 class ReactionIn(BaseModel):
     emoji: str = Field(min_length=1, max_length=16)
