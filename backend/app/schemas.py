@@ -1,25 +1,20 @@
 from pydantic import BaseModel, Field, field_validator
 
-
 class RegisterIn(BaseModel):
     username: str = Field(min_length=3, max_length=24, pattern=r"^[A-Za-z0-9_]+$")
     password: str = Field(min_length=10, max_length=128)
 
-
 class LoginIn(BaseModel):
     username: str = Field(min_length=3, max_length=24)
     password: str = Field(min_length=1, max_length=128)
-
 
 class RecoverIn(BaseModel):
     username: str = Field(min_length=3, max_length=24)
     recovery_key: str = Field(min_length=12, max_length=128)
     new_password: str = Field(min_length=10, max_length=128)
 
-
 class ConversationCreateIn(BaseModel):
     username: str = Field(min_length=3, max_length=24)
-
 
 class MessageCreateIn(BaseModel):
     client_message_id: str = Field(min_length=8, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
@@ -31,7 +26,6 @@ class MessageCreateIn(BaseModel):
         if not value.strip():
             raise ValueError("Message cannot be empty")
         return value
-
 
 class ReportIn(BaseModel):
     reason: str = Field(min_length=3, max_length=500)
