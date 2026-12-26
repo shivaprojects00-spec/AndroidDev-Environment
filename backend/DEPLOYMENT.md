@@ -10,6 +10,7 @@ This is a free-tier prototype deployment. It is not an uptime or data-durability
 - Each conversation is assigned to exactly one shard. Messages are never copied between shards. Existing conversations stay on their original shard; adding shards only affects new conversations.
 - The allocator stops placing new conversations on a shard at 85% of the configured application limit. The message write path refuses new writes at 95% of that limit.
 - Set `FIXER_MESSAGE_SHARD_LIMIT_BYTES=900000000` (default) for a conservative per-shard application limit. Neon enforces its own per-project storage quota as well.
+- Neon Free currently allows 1 GB of Postgres storage per project, up to 20 GB total across all projects; it also lists 100 projects, 100 CU-hours per project per month, 5 GB of public egress per project per month, and mandatory scale-to-zero after 5 minutes idle. These are provider quotas, not an uptime guarantee. See https://neon.com/docs/introduction/plans.
 - Message bodies expire after 20 days. API cleanup runs every 15 minutes while the service is awake; expired messages are hidden immediately on read even if physical cleanup is delayed. The Android encrypted offline outbox also discards items after 20 days.
 - This is a single-copy design. A permanently lost shard means its messages cannot be recovered from another provider copy. Export/backup procedures are still required for any important data.
 
