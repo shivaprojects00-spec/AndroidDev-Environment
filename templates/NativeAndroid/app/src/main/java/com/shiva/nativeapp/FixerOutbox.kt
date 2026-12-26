@@ -8,6 +8,7 @@ import java.util.UUID
 
 data class FixerPendingMessage(
     val clientMessageId: String,
+    val userId: String,
     val conversationId: String,
     val body: String,
     val createdAt: Long
@@ -17,12 +18,13 @@ class FixerOutbox(context: Context) : SQLiteOpenHelper(
     context.applicationContext,
     "fixer_outbox.db",
     null,
-    1
+    2
 ) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             "CREATE TABLE pending_messages (" +
                 "client_message_id TEXT PRIMARY KEY, " +
+                "user_id TEXT NOT NULL, " +
                 "conversation_id TEXT NOT NULL, " +
                 "body TEXT NOT NULL, " +
                 "created_at INTEGER NOT NULL)"
@@ -32,9 +34,10 @@ class FixerOutbox(context: Context) : SQLiteOpenHelper(
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
 
-    fun enqueue(conversationId: String, body: String, clientMessageId: String = UUID.randomUUID().toString().replace("-", "")): String {
+    fun enqueue(userId: String, conversationId: String, body: String, clientMessageId: String = UUID.randomUUID().toString().replace("-", "")): String {
         val values = ContentValues().apply {
             put("client_message_id", clientMessageId)
+            put("user_id", userId)
             put("conversation_id", conversationId)
             put("body", body)
             put("created_at", System.currentTimeMillis())
@@ -43,12 +46,12 @@ class FixerOutbox(context: Context) : SQLiteOpenHelper(
         return clientMessageId
     }
 
-    fun pending(conversationId: String? = null): List<FixerPendingMessage> {
+    fun pending(userId: String, conversationId: String? = null): List<FixerPendingMessage> {
         val db = readableDatabase
         val cursor = if (conversationId == null) {
-            db.query("pending_messages", null, null, null, null, null, "created_at ASC")
+            db.query("pending_messages", null, "user_id = ?", arrayOf(userId), null, null, "created_at ASC")
         } else {
-            db.query("pending_messages", null, "conversation_id = ?", arrayOf(conversationId), null, null, "created_at ASC")
+            db.query("pending_messages", null, "user_id = ? AND conversation_id = ?", arrayOf(userId, conversationId), null, null, "created_at ASC")
         }
         return cursor.use {
             buildList {
@@ -56,6 +59,7 @@ class FixerOutbox(context: Context) : SQLiteOpenHelper(
                     add(
                         FixerPendingMessage(
                             it.getString(it.getColumnIndexOrThrow("client_message_id")),
+                            it.getString(it.getColumnIndexOrThrow("user_id")),
                             it.getString(it.getColumnIndexOrThrow("conversation_id")),
                             it.getString(it.getColumnIndexOrThrow("body")),
                             it.getLong(it.getColumnIndexOrThrow("created_at"))
