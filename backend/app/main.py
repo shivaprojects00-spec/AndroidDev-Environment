@@ -47,6 +47,7 @@ async def lifespan(_app: FastAPI):
         if "storage_shard" not in columns:
             with engine.begin() as connection:
                 connection.execute(text("ALTER TABLE conversations ADD COLUMN storage_shard VARCHAR(16) NOT NULL DEFAULT 's0'"))
+    await asyncio.to_thread(cleanup_expired_messages)
     retention_task = asyncio.create_task(_retention_worker())
     try:
         yield
@@ -397,7 +398,8 @@ def list_conversations(me: User = Depends(current_user), db: Session = Depends(g
         storage_available = True
         try:
             with shard_session(conversation.storage_shard) as shard_db:
-                latest = shard_db.scalar(select(Message).where(Message.conversation_id == conversation.id)
+                latest = shard_db.scalar(select(Message).where(Message.conversation_id == conversation.id,
+                    Message.expires_at > datetime.now(timezone.utc))
                     .order_by(Message.created_at.desc()).limit(1))
         except Exception:
             storage_available = False
@@ -478,7 +480,8 @@ def get_messages(conversation_id: str, before: str | None = None,
     if conversation is None:
         raise HTTPException(status_code=404, detail="Conversation not found")
     member_or_404(db, conversation_id, me.id)
-    query = select(Message).where(Message.conversation_id == conversation_id)
+    query = select(Message).where(Message.conversation_id == conversation_id,
+        Message.expires_at > datetime.now(timezone.utc))
     if before:
         try:
             cursor = datetime.fromisoformat(before)
