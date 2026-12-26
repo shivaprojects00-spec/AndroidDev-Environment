@@ -11,10 +11,10 @@ android {
 
     defaultConfig {
         applicationId = "com.shiva.nativeapp"
-        minSdk = 23
+        minSdk = 21
         targetSdk = 34
-        versionCode = 4
-        versionName = "2.0"
+        versionCode = 5
+        versionName = "1.0"
     }
 
     kotlinOptions { jvmTarget = "21" }
@@ -34,32 +34,40 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
 
-// Copy the user's original launcher photo into Android resources before building.
-val prepareOriginalLauncherIcon by tasks.registering {
-    val photo = File("/storage/emulated/0/Download/SHIVA-ICON.webp")
-    val icon = file("src/main/res/mipmap-nodpi/ic_launcher.webp")
-    inputs.file(photo)
-    outputs.file(icon)
+// Install the FIXER launch logo supplied by the user.
+val prepareFixerLauncherIcon by tasks.registering {
+    val sourceImage = File("/storage/emulated/0/Pictures/file_00000000069c921183a836a16c985ed0.png")
+    val targetImage = file("src/main/res/mipmap-nodpi/ic_launcher.png")
+    inputs.file(sourceImage)
+    outputs.file(targetImage)
     doLast {
-        if (!photo.exists()) throw GradleException("Save SHIVA-ICON.webp in Android Downloads first.")
-        icon.parentFile.mkdirs()
-        photo.copyTo(icon, overwrite = true)
-        println("Original photo installed as launcher icon.")
+        if (!sourceImage.exists()) {
+            throw GradleException("FIXER logo not found. Keep the supplied PNG in Android/Pictures with its original filename.")
+        }
+        targetImage.parentFile.mkdirs()
+        sourceImage.copyTo(targetImage, overwrite = true)
+        println("FIXER launcher logo copied.")
     }
 }
-tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(prepareOriginalLauncherIcon) }
+tasks.matching { it.name == "preBuild" }.configureEach {
+    dependsOn(prepareFixerLauncherIcon)
+}
 
-// Copy a successful debug APK to Android Downloads.
-val copyDebugApkToDownloads by tasks.registering {
+// Copy the debug APK to Android Downloads after a successful build.
+val copyFixerApkToDownloads by tasks.registering {
     val apk = layout.buildDirectory.file("outputs/apk/debug/app-debug.apk")
     inputs.file(apk)
     doLast {
         val source = apk.get().asFile
         if (!source.exists()) throw GradleException("Debug APK was not created.")
         val downloads = File("/storage/emulated/0/Download")
-        if (!downloads.exists() && !downloads.mkdirs()) throw GradleException("Cannot access Android Downloads.")
-        source.copyTo(File(downloads, "SHIVA-REBUILD.apk"), overwrite = true)
-        println("APK copied to /storage/emulated/0/Download/SHIVA-REBUILD.apk")
+        if (!downloads.exists() && !downloads.mkdirs()) {
+            throw GradleException("Cannot access Android Downloads.")
+        }
+        source.copyTo(File(downloads, "FIXER.apk"), overwrite = true)
+        println("APK copied to /storage/emulated/0/Download/FIXER.apk")
     }
 }
-tasks.matching { it.name == "assembleDebug" }.configureEach { finalizedBy(copyDebugApkToDownloads) }
+tasks.matching { it.name == "assembleDebug" }.configureEach {
+    finalizedBy(copyFixerApkToDownloads)
+}
