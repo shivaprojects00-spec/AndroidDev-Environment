@@ -3,6 +3,10 @@ package com.shiva.nativeapp
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.layout.ContentScale
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -43,6 +47,11 @@ private data class ChatPreview(
 
 @Composable
 private fun FixerApp() {
+    var showSplash by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) {
+        delay(1400)
+        showSplash = false
+    }
     var selectedTab by remember { mutableStateOf("Chats") }
     val previews = listOf(
         ChatPreview("Aarav", "Your conversations will feel at home here.", "9:41", "A", Color(0xFFE9DFFF), 2),
@@ -60,6 +69,9 @@ private fun FixerApp() {
             onSurface = Ink
         )
     ) {
+        if (showSplash) {
+            FixerSplashScreen()
+        } else {
         Scaffold(
             containerColor = Page,
             bottomBar = {
@@ -165,6 +177,22 @@ private fun FixerApp() {
                 }
             }
         }
+        }
+    }
+}
+
+@Composable
+private fun FixerSplashScreen() {
+    Box(
+        modifier = Modifier.fillMaxSize().background(Color.White),
+        contentAlignment = Alignment.Center
+    ) {
+        Image(
+            painter = painterResource(id = R.drawable.fixer_logo),
+            contentDescription = "FIXER logo",
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp),
+            contentScale = ContentScale.Fit
+        )
     }
 }
 
