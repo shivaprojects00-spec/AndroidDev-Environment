@@ -51,7 +51,7 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
  var inbox by remember{mutableStateOf(emptyList<FixerConversation>())};var blockedIds by remember{mutableStateOf(emptySet<String>())};var query by remember{mutableStateOf("")};var results by remember{mutableStateOf(emptyList<FixerPeer>())};var active by remember{mutableStateOf<FixerConversation?>(null)};var messages by remember{mutableStateOf(emptyList<FixerMessage>())};var myId by remember{mutableStateOf(session?.userId.orEmpty())}
  val realtime = remember { FixerRealtime() }
  val latestActive by rememberUpdatedState(active)
- suspend fun task(block:suspend()->Unit){busy=true;error="";try{block()}catch(e:Exception){error=e.message?:"Something went wrong"}finally{busy=false}}
+ suspend fun task(block:suspend()->Unit){busy=true;error="";try{block()}catch(e:Exception){if(e is FixerApiException && e.statusCode==401)expireSession() else error=e.message?:"Something went wrong"}finally{busy=false}}
  suspend fun refreshInbox(s:FixerSession){inbox=withContext(Dispatchers.IO){FixerApi.conversations(s.baseUrl,s.token)}}
  suspend fun refreshMessages(s:FixerSession,c:FixerConversation){
   val serverMessages=withContext(Dispatchers.IO){FixerApi.messages(s.baseUrl,s.token,c.id)}
@@ -59,14 +59,14 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
   messages=serverMessages+queued.map{FixerMessage("local:"+it.clientMessageId,s.userId,it.body,false,null,null,true,it.failureReason)}
   withContext(Dispatchers.IO){serverMessages.filter{it.senderId!=s.userId}.forEach{runCatching{FixerApi.markRead(s.baseUrl,s.token,it.id)}}}
  }
- LaunchedEffect(session?.token){session?.let{s->runCatching{refreshInbox(s);blockedIds=withContext(Dispatchers.IO){FixerApi.blockedUsers(s.baseUrl,s.token)}}.onFailure{error=it.message?:"Unable to load inbox"}}}
+ LaunchedEffect(session?.token){session?.let{s->runCatching{refreshInbox(s);blockedIds=withContext(Dispatchers.IO){FixerApi.blockedUsers(s.baseUrl,s.token)}}.onFailure{if(it is FixerApiException && it.statusCode==401)expireSession() else error=it.message?:"Unable to load inbox"}}}
  LaunchedEffect(session?.token, active?.id) {
   val currentSession=session
   val opened=active
   if(currentSession!=null && opened!=null){
    while(true){
     delay(5000)
-    runCatching{refreshMessages(currentSession,opened);refreshInbox(currentSession)}
+    runCatching{refreshMessages(currentSession,opened);refreshInbox(currentSession)}.onFailure{if(it is FixerApiException && it.statusCode==401)expireSession()}
    }
   }
  }
@@ -80,11 +80,7 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
      val type = event.optString("type")
      if (type == "session.expired") {
       scope.launch {
-       FixerOutboxScheduler.cancel(ctx)
-       FixerSessionStore.clear(ctx)
-       session = null
-       blockedIds = emptySet()
-       error = "Session expired. Sign in again to continue."
+       expireSession()
       }
      } else if (type == "message.new" || type == "message.delivered" || type == "message.read") {
       scope.launch {
