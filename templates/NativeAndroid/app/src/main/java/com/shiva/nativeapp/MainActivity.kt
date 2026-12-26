@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -21,6 +22,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -38,7 +41,7 @@ private fun isValidFixerBaseUrl(value:String):Boolean=runCatching{val u=URL(valu
 private val Purple=Color(0xFF6845E8);private val Page=Color(0xFFF8F8FC);private val Ink=Color(0xFF17172A);private val Muted=Color(0xFF85859A)
 class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);setContent{FixerApp()}}}
 @Composable private fun FixerApp(){
- val ctx= LocalContext.current;val scope= rememberCoroutineScope()
+ val ctx= LocalContext.current;val scope= rememberCoroutineScope();val clipboard=LocalClipboardManager.current
  var session by remember{mutableStateOf(FixerSessionStore.load(ctx))}
  var showSplash by remember{mutableStateOf(true)}
  LaunchedEffect(Unit){delay(1200);showSplash=false}
@@ -353,9 +356,12 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
    AlertDialog(
     onDismissRequest = {},
     title = { Text("Your one-time recovery key") },
-    text = { Text("Save this key safely. It cannot be shown again.\\n\\n"+recoveryKey, fontWeight = FontWeight.SemiBold) },
+    text = { SelectionContainer { Text("Save this key safely. It cannot be shown again.\\n\\n"+recoveryKey, fontWeight = FontWeight.SemiBold) } },
     confirmButton = {
-     TextButton(onClick = { recoveryKey = "" }) { Text("I saved it") }
+     Row {
+      TextButton(onClick = { clipboard.setText(AnnotatedString(recoveryKey)) }) { Text("Copy key") }
+      TextButton(onClick = { recoveryKey = "" }) { Text("I saved it") }
+     }
     }
    )
   }
