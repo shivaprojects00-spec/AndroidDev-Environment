@@ -318,6 +318,7 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
           } catch (e:FixerApiException) {
            if (e.statusCode in 400..499 && e.statusCode != 401) {
             withContext(Dispatchers.IO) { FixerOutbox(ctx).use { it.remove(clientId) } }
+            messages=messages.filterNot { it.id=="local:"+clientId }
             error=e.message ?: "Message could not be sent."
            } else {
             FixerOutboxScheduler.enqueue(ctx)
