@@ -62,6 +62,6 @@ object FixerOutboxScheduler {
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.SECONDS)
             .build()
         WorkManager.getInstance(context.applicationContext)
-            .enqueueUniqueWork("fixer-message-outbox", ExistingWorkPolicy.KEEP, request)
+            .enqueueUniqueWork("fixer-message-outbox", ExistingWorkPolicy.APPEND_OR_REPLACE, request)
     }
 }
