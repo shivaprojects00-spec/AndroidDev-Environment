@@ -30,6 +30,9 @@ def _normalize_url(url: str) -> str:
 def _load_urls() -> dict[str, str]:
     raw = os.getenv("FIXER_MESSAGE_SHARDS", "").strip()
     if not raw:
+        # Keep local message rows separate from legacy account databases during upgrades.
+        if DATABASE_URL.startswith("sqlite"):
+            return {"s0": "sqlite:///./fixer-messages.db"}
         return {"s0": DATABASE_URL}
     try:
         value = json.loads(raw)
