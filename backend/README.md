@@ -45,17 +45,13 @@ Configure `FIXER_MESSAGE_SHARDS` as a JSON object mapping stable shard IDs to Po
 {"s0":"postgresql://...","s1":"postgresql://..."}
 ```
 
-Keep existing shard IDs and URLs stable. Add new IDs (`s2`, `s3`, etc.) only when adding capacity; do not rename or reorder existing IDs. New conversations are distributed across healthy shards. The allocator stops assigning new conversations to a shard when its database reaches 85% of `FIXER_MESSAGE_SHARD_LIMIT_BYTES` (default 900,000,000 bytes), preserving headroom. Existing conversations remain pinned to their original shard. If that shard is unavailable, message operations return a retryable 503; the Android encrypted outbox retries when service returns. This is not replica failover: no duplicate live message copies are maintained, so permanent loss of a shard can lose its unique message data.
+Keep existing shard IDs and URLs stable. Add new IDs (`s2`, `s3`, etc.) only when adding capacity; do not rename or reorder existing IDs. New conversations are distributed with rendezvous hashing. The allocator probes candidate shards one at a time and stops assigning new conversations to a shard when its database reaches 85% of `FIXER_MESSAGE_SHARD_LIMIT_BYTES` (default 900,000,000 bytes), preserving headroom. Existing-message writes are paused at 95% of that configured limit so the provider hard cap is not reached unexpectedly. Existing conversations remain pinned to their original shard. If that shard is unavailable, message operations return a retryable 503; the Android encrypted outbox retries when service returns. This is not replica failover: no duplicate live message copies are maintained, so permanent loss of a shard can lose its unique message data.
 
 Neon Free currently provides 1 GB per project and up to 20 GB across projects; each project has its own compute and network quotas. A practical layout is Prisma Postgres (up to 2 GB) for metadata plus multiple Neon projects for message shards, up to the account's aggregate free storage cap. The total is not a single pooled database and each shard is a separate failure domain. See the provider plans before provisioning: https://neon.com/docs/introduction/plans and https://www.prisma.io/postgres/free-postgresql-hosting.
 
 ### Rolling retention
 
-Every message receives a fixed `expires_at` timestamp 20 days after creation. The GitHub Actions workflow `.github/workflows/fixer-retention-cleanup.yml` deletes expired messages and their reactions in bounded batches every 15 minutes. It also removes expired/consumed authentication challenges. Configure these GitHub Actions secrets:
-- `FIXER_DATABASE_URL`: same primary metadata database URL as Render's `DATABASE_URL`.
-- `FIXER_MESSAGE_SHARDS`: same JSON shard map as Render's `FIXER_MESSAGE_SHARDS`.
-
-The retention job must be enabled and its secrets set before accepting real users. Provider point-in-time recovery may retain recent database change history for a short recovery window; it is not a second application-level message copy. The 20-day cleanup schedule is best-effort within the workflow schedule delay.
+Every message receives a fixed `expires_at` timestamp 20 days after creation. The API process runs a bounded-batch cleanup worker every 15 minutes while it is awake and immediately after startup. Expired messages and their reactions are deleted; expired/consumed authentication challenges are also removed. When the free API sleeps due to inactivity, cleanup runs on its next wake before the service resumes normal use. Expired messages are therefore not intended to remain accessible while waiting for physical cleanup. Provider point-in-time recovery may retain recent change history for a short recovery window; it is not a second application-level message copy.
 
 Set a strong random `FIXER_JWT_SECRET` before deployment. The built-in development secret must never be used in production.
 
