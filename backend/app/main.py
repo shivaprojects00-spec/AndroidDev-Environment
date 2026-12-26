@@ -4,7 +4,7 @@ import secrets
 
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import and_, delete, func, or_, select, text
+from sqlalchemy import and_, delete, func, inspect, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -18,6 +18,13 @@ from app.push import send_fcm_notification
 async def lifespan(_app: FastAPI):
     # MVP bootstrap only. Replace with reviewed, versioned migrations before production.
     Base.metadata.create_all(bind=engine)
+    # Additive compatibility migration for databases created before push-token support.
+    inspector = inspect(engine)
+    if "device_credentials" in inspector.get_table_names():
+        columns = {column["name"] for column in inspector.get_columns("device_credentials")}
+        if "push_token" not in columns:
+            with engine.begin() as connection:
+                connection.execute(text("ALTER TABLE device_credentials ADD COLUMN push_token VARCHAR(512)"))
     yield
 
 
