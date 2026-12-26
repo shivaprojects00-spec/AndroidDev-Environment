@@ -45,7 +45,7 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
  var session by remember{mutableStateOf(FixerSessionStore.load(ctx))}
  var showSplash by remember{mutableStateOf(true)}
  LaunchedEffect(Unit){delay(1200);showSplash=false}
- var mode by remember{mutableStateOf("Login")};var base by remember{mutableStateOf(FixerSessionStore.lastBaseUrl(ctx))};var user by remember{mutableStateOf("")};var pass by remember{mutableStateOf("")};var recovery by remember{mutableStateOf("")};var newPass by remember{mutableStateOf("")}
+ var mode by remember{mutableStateOf("Login")};var base by remember{mutableStateOf(FixerSessionStore.lastBaseUrl(ctx).ifBlank { "http://127.0.0.1:8000" })};var user by remember{mutableStateOf("")};var pass by remember{mutableStateOf("")};var recovery by remember{mutableStateOf("")};var newPass by remember{mutableStateOf("")}
  var busy by remember{mutableStateOf(false)};var error by remember{mutableStateOf("")};var info by remember{mutableStateOf("")};var recoveryKey by remember{mutableStateOf("")}
  var inbox by remember{mutableStateOf(emptyList<FixerConversation>())};var blockedIds by remember{mutableStateOf(emptySet<String>())};var query by remember{mutableStateOf("")};var results by remember{mutableStateOf(emptyList<FixerPeer>())};var active by remember{mutableStateOf<FixerConversation?>(null)};var messages by remember{mutableStateOf(emptyList<FixerMessage>())};var myId by remember{mutableStateOf(session?.userId.orEmpty())}
  val realtime = remember { FixerRealtime() }
