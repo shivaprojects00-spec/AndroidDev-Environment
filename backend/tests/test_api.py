@@ -101,7 +101,7 @@ def test_device_registration_casefold_login_and_recovery():
     assert recovered.json()["recovery_key"].startswith("FIXER-")
     assert login_device("shiva").status_code == 401
     assert login_device("shiva", replacement_key).status_code == 200
-    assert client.get("/users/search?q=sh", headers=headers).status_code == 200
+    assert client.get("/users/search?q=sh", headers=headers).status_code == 401
 
 
 def test_device_challenge_signature_is_one_time_and_bound_to_key():
