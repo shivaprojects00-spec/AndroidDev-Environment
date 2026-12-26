@@ -1,12 +1,12 @@
-fun fixerBuildConfigValue(name: String): String {
-    val raw = System.getenv(name).orEmpty()
-    return "\"" + raw.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
-}
-
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+}
+
+fun fixerBuildConfigValue(name: String): String {
+    val raw = System.getenv(name).orEmpty()
+    return "\"" + raw.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 }
 
 android {
