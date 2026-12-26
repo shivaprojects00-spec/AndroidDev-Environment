@@ -79,6 +79,7 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
      val type = event.optString("type")
      if (type == "session.expired") {
       scope.launch {
+       FixerOutboxScheduler.cancel(ctx)
        FixerSessionStore.clear(ctx)
        session = null
        blockedIds = emptySet()
@@ -140,6 +141,7 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
      }
      TextButton(onClick = { scope.launch { task { refreshInbox(session!!) } } }) { Text("Refresh") }
      TextButton(onClick = {
+      FixerOutboxScheduler.cancel(ctx)
       FixerSessionStore.clear(ctx)
       session = null
       inbox = emptyList()
