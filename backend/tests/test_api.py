@@ -334,7 +334,7 @@ def test_messages_are_stored_with_twenty_day_expiry_and_cleanup_removes_expired_
     created = client.post("/conversations", json={"username": "RetentionRecipient"}, headers=sender)
     assert created.status_code == 201
     conversation_id = created.json()["conversation_id"]
-    conversation = client.get("/conversations", headers=sender).json()["conversations"][0]
+    conversation = next(item for item in client.get("/conversations", headers=sender).json()["conversations"] if item["conversation_id"] == conversation_id)
     assert conversation["storage_available"] is True
     with SessionLocal() as primary_db:
         stored_conversation = primary_db.get(Conversation, conversation_id)
