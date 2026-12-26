@@ -21,7 +21,7 @@ if os.environ["DATABASE_URL"].startswith("sqlite"):
 from datetime import datetime, timedelta, timezone
 from fastapi.testclient import TestClient
 from app.main import app
-from app.database import Base, engine
+from app.database import Base, SessionLocal, engine
 from app.models import Conversation
 from app.shard_models import Message, MessageReaction, ShardBase
 from app.storage import init_message_shards, select_shard_id, shard_ids, shard_session, new_message_id
@@ -329,14 +329,14 @@ def test_message_shard_routing_is_stable_and_distributed():
 
 
 def test_messages_are_stored_with_twenty_day_expiry_and_cleanup_removes_expired_rows():
-    _, sender = register("RetentionSender")
+    sender_data, sender = register("RetentionSender")
     recipient, _ = register("RetentionRecipient")
     created = client.post("/conversations", json={"username": "RetentionRecipient"}, headers=sender)
     assert created.status_code == 201
     conversation_id = created.json()["conversation_id"]
     conversation = client.get("/conversations", headers=sender).json()["conversations"][0]
     assert conversation["storage_available"] is True
-    with __import__("app.database", fromlist=["SessionLocal"]).SessionLocal() as primary_db:
+    with SessionLocal() as primary_db:
         stored_conversation = primary_db.get(Conversation, conversation_id)
         shard_id = stored_conversation.storage_shard
     now = datetime.now(timezone.utc)
@@ -352,7 +352,7 @@ def test_messages_are_stored_with_twenty_day_expiry_and_cleanup_removes_expired_
             expires_at=now - timedelta(seconds=1),
         ))
         shard_db.flush()
-        shard_db.add(MessageReaction(message_id=message_id, user_id=sender["Authorization"].split()[-1][:36], emoji="👍"))
+        shard_db.add(MessageReaction(message_id=message_id, user_id=sender_data["user"]["id"], emoji="👍"))
         shard_db.commit()
     result = cleanup_expired_messages(now=now)
     assert result["messages_deleted"] == 1
