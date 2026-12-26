@@ -6,7 +6,7 @@ import java.net.URL
 import java.util.UUID
 data class FixerPeer(val id:String,val username:String)
 data class FixerConversation(val id:String,val peer:String,val lastMessage:String)
-data class FixerMessage(val id:String,val senderId:String,val body:String,val deleted:Boolean)
+data class FixerMessage(val id:String,val senderId:String,val body:String,val deleted:Boolean,val deliveredAt:String?,val readAt:String?)
 class FixerApiException(message:String,val statusCode:Int=0):Exception(message)
 object FixerApi {
  private fun call(base:String,path:String,method:String="GET",token:String?=null,body:JSONObject?=null):JSONObject {
@@ -31,7 +31,7 @@ object FixerApi {
  fun search(b:String,t:String,q:String):List<FixerPeer>{val a=call(b,"/users/search?q="+java.net.URLEncoder.encode(q,"UTF-8"),token=t).optJSONArray("users")?:JSONArray();return (0 until a.length()).map{val x=a.getJSONObject(it);FixerPeer(x.getString("id"),x.getString("username"))}}
  fun openConversation(b:String,t:String,u:String)=call(b,"/conversations","POST",t,JSONObject().put("username",u)).getString("conversation_id")
  fun conversations(b:String,t:String):List<FixerConversation>{val a=call(b,"/conversations",token=t).optJSONArray("conversations")?:JSONArray();return (0 until a.length()).map{val x=a.getJSONObject(it);val p=x.optJSONArray("participants")?:JSONArray();FixerConversation(x.getString("conversation_id"),if(p.length()>0)p.getJSONObject(0).optString("username") else "Conversation",x.optJSONObject("last_message")?.optString("body").orEmpty())}}
- fun messages(b:String,t:String,id:String):List<FixerMessage>{val a=call(b,"/conversations/"+id+"/messages",token=t).optJSONArray("messages")?:JSONArray();return (0 until a.length()).map{val x=a.getJSONObject(it);FixerMessage(x.getString("id"),x.getString("sender_user_id"),x.optString("body"),x.optBoolean("deleted"))}}
- fun send(b:String,t:String,id:String,body:String)=call(b,"/conversations/"+id+"/messages","POST",t,JSONObject().put("client_message_id",UUID.randomUUID().toString().replace("-","")).put("body",body)).getJSONObject("message").let{FixerMessage(it.getString("id"),it.getString("sender_user_id"),it.optString("body"),it.optBoolean("deleted"))}
+ fun messages(b:String,t:String,id:String):List<FixerMessage>{val a=call(b,"/conversations/"+id+"/messages",token=t).optJSONArray("messages")?:JSONArray();return (0 until a.length()).map{val x=a.getJSONObject(it);FixerMessage(x.getString("id"),x.getString("sender_user_id"),x.optString("body"),x.optBoolean("deleted"),x.optString("delivered_at").takeIf{it.isNotBlank()},x.optString("read_at").takeIf{it.isNotBlank()})}}
+ fun send(b:String,t:String,id:String,body:String)=call(b,"/conversations/"+id+"/messages","POST",t,JSONObject().put("client_message_id",UUID.randomUUID().toString().replace("-","")).put("body",body)).getJSONObject("message").let{FixerMessage(it.getString("id"),it.getString("sender_user_id"),it.optString("body"),it.optBoolean("deleted"),it.optString("delivered_at").takeIf{x->x.isNotBlank()},it.optString("read_at").takeIf{x->x.isNotBlank()})}
  fun markRead(b:String,t:String,id:String){call(b,"/messages/"+id+"/read","POST",t)}
 }
