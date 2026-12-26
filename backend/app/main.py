@@ -384,7 +384,7 @@ async def send_message(conversation_id: str, payload: MessageCreateIn, backgroun
         DeviceCredential.revoked_at.is_(None),
         DeviceCredential.push_token.is_not(None))).all() if peer_ids else []
     for device in device_rows:
-        if device.push_token and not connections.connections.get(device.user_id):
+        if device.push_token:
             background_tasks.add_task(
                 send_fcm_notification, device.push_token, me.username, message.body, conversation_id
             )
