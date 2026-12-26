@@ -10,16 +10,15 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
-import java.util.concurrent.Executors
 
 class FixerFirebaseMessagingService : FirebaseMessagingService() {
     override fun onNewToken(token: String) {
         getSharedPreferences("fixer_push", Context.MODE_PRIVATE).edit()
             .putString("fcm_token", token).apply()
         val session = FixerSessionStore.load(this) ?: return
-        Executors.newSingleThreadExecutor().execute {
+        Thread {
             runCatching { FixerApi.savePushToken(session.baseUrl, session.token, token) }
-        }
+        }.start()
     }
 
     override fun onMessageReceived(message: RemoteMessage) {
