@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.database import Base, SessionLocal, engine, get_db
 from app.models import AuthChallenge, Conversation, ConversationMember, DeviceCredential, Message, MessageReaction, User, UserBlock, UserReport
 from app.schemas import ConversationCreateIn, DeviceChallengeIn, DeviceProofIn, DeviceRecoverIn, MessageCreateIn, MessageEditIn, ReactionIn, ReportIn
-from app.security import create_access_token, decode_access_claims, decode_access_token, device_fingerprint, hash_secret, new_recovery_key, validate_device_public_key, verify_device_signature, verify_secret
+from app.security import create_access_token, decode_access_claims, device_fingerprint, hash_secret, new_recovery_key, validate_device_public_key, verify_device_signature, verify_secret
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
@@ -237,7 +237,7 @@ def recover_device(payload: DeviceRecoverIn, db: Session = Depends(get_db)):
     db.commit()
     return {"status": "device_recovered", "recovery_key": new_key,
             "recovery_key_notice": "Old devices were revoked. Save this new recovery key.",
-            "access_token": create_access_token(user.id), "token_type": "bearer",
+            "access_token": create_access_token(user.id, device_fingerprint(challenge.public_key)), "token_type": "bearer",
             "user": {"id": user.id, "username": user.username}}
 
 
