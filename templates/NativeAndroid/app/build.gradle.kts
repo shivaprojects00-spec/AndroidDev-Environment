@@ -16,7 +16,7 @@ android {
 
     defaultConfig {
         applicationId = "com.shiva.nativeapp"
-        minSdk = 23
+        minSdk = 24
         targetSdk = 34
         versionCode = 5
         versionName = "1.0"
