@@ -22,10 +22,11 @@ def verify_secret(value: str, encoded: str) -> bool:
         return False
 
 
-def create_access_token(user_id: str) -> str:
+def create_access_token(user_id: str, device_fingerprint: str) -> str:
     now = datetime.now(timezone.utc)
     payload = {
         "sub": user_id,
+        "device": device_fingerprint,
         "iat": now,
         "exp": now + timedelta(minutes=ACCESS_TOKEN_MINUTES),
         "jti": secrets.token_urlsafe(12),
@@ -82,3 +83,13 @@ def validate_device_public_key(public_key_b64: str) -> bool:
         return isinstance(key, ec.EllipticCurvePublicKey) and isinstance(key.curve, ec.SECP256R1)
     except Exception:
         return False
+
+
+def decode_access_claims(token: str) -> dict | None:
+    try:
+        payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+        if not isinstance(payload.get("sub"), str) or not isinstance(payload.get("device"), str):
+            return None
+        return payload
+    except jwt.PyJWTError:
+        return None
