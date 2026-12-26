@@ -37,6 +37,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import org.json.JSONObject
 import java.util.UUID
 import java.net.URL
+private fun sanitizeFixerUsername(value:String):String=value.filter { it in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_" }.take(24)
 private fun isValidFixerBaseUrl(value:String):Boolean=runCatching{val u=URL(value.trim());u.protocol=="https"||(u.protocol=="http"&&(u.host=="127.0.0.1"||u.host=="localhost"))}.getOrDefault(false)
 private val Purple=Color(0xFF6845E8);private val Page=Color(0xFFF8F8FC);private val Ink=Color(0xFF17172A);private val Muted=Color(0xFF85859A)
 class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);setContent{FixerApp()}}}
@@ -115,7 +116,7 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
     Text("FIXER",fontSize=32.sp,fontWeight=FontWeight.ExtraBold,color=Ink);Text("Some conversations deserve another chance.",color=Muted,fontSize=12.sp)
     Spacer(Modifier.height(24.dp));Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){listOf("Login","Create account","Recover").forEach{FilterChip(mode==it,{mode=it},label={Text(it)})}}
     OutlinedTextField(base,{base=it},Modifier.fillMaxWidth(),label={Text("FIXER API URL (HTTPS, or localhost for Termux testing)")},singleLine=true)
-    OutlinedTextField(user,{user=it.take(24)},Modifier.fillMaxWidth(),label={Text("Unique username")},singleLine=true)
+    OutlinedTextField(user,{user=sanitizeFixerUsername(it)},Modifier.fillMaxWidth(),label={Text("Unique username")},singleLine=true)
     if(mode=="Recover"){OutlinedTextField(recovery,{recovery=it.take(128)},Modifier.fillMaxWidth(),label={Text("Recovery key")},singleLine=true);OutlinedTextField(newPass,{newPass=it.take(128)},Modifier.fillMaxWidth(),label={Text("New password (10+ characters)")},visualTransformation=PasswordVisualTransformation())}
     else OutlinedTextField(pass,{pass=it.take(128)},Modifier.fillMaxWidth(),label={Text("Password (10+ characters)")},visualTransformation=PasswordVisualTransformation(),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),singleLine=true)
     Spacer(Modifier.height(12.dp));Button(onClick={scope.launch{task{
