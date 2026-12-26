@@ -6,15 +6,31 @@ from starlette.websockets import WebSocketDisconnect
 
 DB_FILE = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
 DB_FILE.close()
-os.environ["DATABASE_URL"] = "sqlite:///" + DB_FILE.name
+os.environ.setdefault("DATABASE_URL", "sqlite:///" + DB_FILE.name)
 os.environ["FIXER_JWT_SECRET"] = "test-secret-that-is-long-enough-for-tests"
 
+if os.environ["DATABASE_URL"].startswith("sqlite"):
+    import json
+    shard_urls = {}
+    for shard_id in ("s0", "s1"):
+        shard_file = tempfile.NamedTemporaryFile(suffix=f"-{shard_id}.db", delete=False)
+        shard_file.close()
+        shard_urls[shard_id] = "sqlite:///" + shard_file.name
+    os.environ["FIXER_MESSAGE_SHARDS"] = json.dumps(shard_urls)
+
+from datetime import datetime, timedelta, timezone
 from fastapi.testclient import TestClient
 from app.main import app
 from app.database import Base, engine
+from app.models import Conversation
+from app.shard_models import Message, MessageReaction, ShardBase
+from app.storage import init_message_shards, select_shard_id, shard_ids, shard_session, new_message_id
+from app.cleanup import cleanup_expired_messages
 
 Base.metadata.drop_all(bind=engine)
 Base.metadata.create_all(bind=engine)
+ShardBase.metadata.drop_all(bind=engine)
+init_message_shards()
 client = TestClient(app)
 
 
@@ -299,3 +315,47 @@ def test_websocket_rejects_missing_authentication():
         with client.websocket_connect("/ws") as socket:
             socket.receive_json()
     assert disconnected.value.code == 4401
+
+
+
+def test_message_shard_routing_is_stable_and_distributed():
+    configured = shard_ids()
+    assert configured
+    assert select_shard_id("conversation-stable-001") == select_shard_id("conversation-stable-001")
+    assert select_shard_id("conversation-stable-001", configured) in configured
+    if len(configured) > 1:
+        selected = {select_shard_id(f"conversation-{index}", configured) for index in range(200)}
+        assert selected == set(configured)
+
+
+def test_messages_are_stored_with_twenty_day_expiry_and_cleanup_removes_expired_rows():
+    _, sender = register("RetentionSender")
+    recipient, _ = register("RetentionRecipient")
+    created = client.post("/conversations", json={"username": "RetentionRecipient"}, headers=sender)
+    assert created.status_code == 201
+    conversation_id = created.json()["conversation_id"]
+    conversation = client.get("/conversations", headers=sender).json()["conversations"][0]
+    assert conversation["storage_available"] is True
+    with __import__("app.database", fromlist=["SessionLocal"]).SessionLocal() as primary_db:
+        stored_conversation = primary_db.get(Conversation, conversation_id)
+        shard_id = stored_conversation.storage_shard
+    now = datetime.now(timezone.utc)
+    message_id = new_message_id(shard_id)
+    with shard_session(shard_id) as shard_db:
+        shard_db.add(Message(
+            id=message_id,
+            conversation_id=conversation_id,
+            sender_user_id=recipient["user"]["id"],
+            client_message_id="expired-retention-message-01",
+            body="This should expire",
+            created_at=now - timedelta(days=21),
+            expires_at=now - timedelta(seconds=1),
+        ))
+        shard_db.flush()
+        shard_db.add(MessageReaction(message_id=message_id, user_id=sender["Authorization"].split()[-1][:36], emoji="👍"))
+        shard_db.commit()
+    result = cleanup_expired_messages(now=now)
+    assert result["messages_deleted"] == 1
+    assert result["reactions_deleted"] == 1
+    with shard_session(shard_id) as shard_db:
+        assert shard_db.get(Message, message_id) is None
