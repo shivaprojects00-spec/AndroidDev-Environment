@@ -53,6 +53,10 @@ class FixerOutboxWorker(
 }
 
 object FixerOutboxScheduler {
+    fun cancel(context: Context) {
+        WorkManager.getInstance(context.applicationContext).cancelUniqueWork("fixer-message-outbox")
+    }
+
     fun enqueue(context: Context) {
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
