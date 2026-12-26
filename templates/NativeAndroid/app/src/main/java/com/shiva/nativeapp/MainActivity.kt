@@ -115,9 +115,9 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
     Text("FIXER",fontSize=32.sp,fontWeight=FontWeight.ExtraBold,color=Ink);Text("Some conversations deserve another chance.",color=Muted,fontSize=12.sp)
     Spacer(Modifier.height(24.dp));Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){listOf("Login","Create account","Recover").forEach{FilterChip(mode==it,{mode=it},label={Text(it)})}}
     OutlinedTextField(base,{base=it},Modifier.fillMaxWidth(),label={Text("FIXER API URL (HTTPS, or localhost for Termux testing)")},singleLine=true)
-    OutlinedTextField(user,{user=it},Modifier.fillMaxWidth(),label={Text("Unique username")},singleLine=true)
-    if(mode=="Recover"){OutlinedTextField(recovery,{recovery=it},Modifier.fillMaxWidth(),label={Text("Recovery key")},singleLine=true);OutlinedTextField(newPass,{newPass=it},Modifier.fillMaxWidth(),label={Text("New password (10+ characters)")},visualTransformation=PasswordVisualTransformation())}
-    else OutlinedTextField(pass,{pass=it},Modifier.fillMaxWidth(),label={Text("Password (10+ characters)")},visualTransformation=PasswordVisualTransformation(),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),singleLine=true)
+    OutlinedTextField(user,{user=it.take(24)},Modifier.fillMaxWidth(),label={Text("Unique username")},singleLine=true)
+    if(mode=="Recover"){OutlinedTextField(recovery,{recovery=it.take(128)},Modifier.fillMaxWidth(),label={Text("Recovery key")},singleLine=true);OutlinedTextField(newPass,{newPass=it.take(128)},Modifier.fillMaxWidth(),label={Text("New password (10+ characters)")},visualTransformation=PasswordVisualTransformation())}
+    else OutlinedTextField(pass,{pass=it.take(128)},Modifier.fillMaxWidth(),label={Text("Password (10+ characters)")},visualTransformation=PasswordVisualTransformation(),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),singleLine=true)
     Spacer(Modifier.height(12.dp));Button(onClick={scope.launch{task{
      if(mode=="Recover"){withContext(Dispatchers.IO){FixerApi.recover(base,user,recovery,newPass)};info="Password updated. Sign in now."}
      else{val data=withContext(Dispatchers.IO){if(mode=="Login")FixerApi.login(base,user,pass)else FixerApi.register(base,user,pass)}
@@ -366,7 +366,7 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
         Text("Tell us why you are reporting this account.")
         OutlinedTextField(
          value = reportReason,
-         onValueChange = { reportReason = it },
+         onValueChange = { reportReason = it.take(500) },
          label = { Text("Reason") },
          maxLines = 4
         )
@@ -407,7 +407,7 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
     ) {
      OutlinedTextField(
       value = draft,
-      onValueChange = { draft = it },
+      onValueChange = { draft = it.take(10000) },
       modifier = Modifier.weight(1f),
       placeholder = { Text("Message…") },
       maxLines = 4,
