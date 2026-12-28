@@ -716,7 +716,7 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
    AlertDialog(
     onDismissRequest = {},
     title = { Text("Your one-time recovery key") },
-    text = { SelectionContainer { Text("Save this key safely. It cannot be shown again.\\n\\n"+recoveryKey, fontWeight = FontWeight.SemiBold) } },
+    text = { SelectionContainer { Text("Save this key safely. It cannot be shown again.\n\n"+recoveryKey, fontWeight = FontWeight.SemiBold) } },
     confirmButton = {
      Row {
       TextButton(onClick = { clipboard.setText(AnnotatedString(recoveryKey)) }) { Text("Copy key") }
