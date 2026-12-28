@@ -60,7 +60,7 @@ import java.net.URL
  val bitmap=remember(photoData){runCatching{photoData?.let{val bytes=Base64.decode(it,Base64.DEFAULT);BitmapFactory.decodeByteArray(bytes,0,bytes.size)?.asImageBitmap()}}.getOrNull()}
  Box(Modifier.size(size.dp).background(Color(0xFFE9DFFF),CircleShape),contentAlignment=Alignment.Center){if(bitmap!=null)Image(bitmap=bitmap,contentDescription="Profile photo",modifier=Modifier.fillMaxSize(),contentScale=ContentScale.Crop) else Text(username.take(1).uppercase(),color=Purple,fontWeight=FontWeight.Bold,fontSize=(size/2).sp)}
 }
-private fun bitmapToProfileData(bitmap:Bitmap):String{val scaled=Bitmap.createScaledBitmap(bitmap,256,256,true);val out=ByteArrayOutputStream();var quality=80;do{out.reset();scaled.compress(Bitmap.CompressFormat.JPEG,quality,out);quality-=10}while(out.size()>45_000&&quality>=30);return Base64.encodeToString(out.toByteArray(),Base64.NO_WRAP)}
+private fun bitmapToProfileData(bitmap:Bitmap):String{var scaled=Bitmap.createScaledBitmap(bitmap,256,256,true);val out=ByteArrayOutputStream();var quality=85;while(true){out.reset();scaled.compress(Bitmap.CompressFormat.JPEG,quality,out);if(out.size()<=40_000)break;if(quality>25){quality-=10}else{val next=Bitmap.createScaledBitmap(scaled,(scaled.width*0.8f).toInt().coerceAtLeast(96),(scaled.height*0.8f).toInt().coerceAtLeast(96),true);if(next===scaled)break;scaled=next;quality=75}};return Base64.encodeToString(out.toByteArray(),Base64.NO_WRAP)}
 private fun sanitizeFixerUsername(value:String):String=value.filter { it in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_" }.take(24)
 private fun isValidFixerPassword(value:String):Boolean=value.length>=10 && value.any{it.isLetter()} && value.any{it.isDigit()} && value.any{!it.isLetterOrDigit()}
 private fun indianMobileDigits(value:String):String{val digits=value.filter{it.isDigit()};return (if(digits.length==12&&digits.startsWith("91"))digits.drop(2) else digits).take(10)}
@@ -268,7 +268,7 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
    }
    else if(profileScreen){
     Column(Modifier.fillMaxSize().background(Page).padding(20.dp)){
-     Row(verticalAlignment=Alignment.CenterVertically){Text("Edit profile",fontSize=25.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));TextButton(onClick={profileScreen=false}){Text("Done")}}
+     Row(verticalAlignment=Alignment.CenterVertically){Text("Edit profile",fontSize=25.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));TextButton(enabled=!busy,onClick={scope.launch{task{val current=session!!;if(profilePhotoChanged&&profilePhoto==null)withContext(Dispatchers.IO){FixerApi.removeProfilePhoto(current.baseUrl,current.token)};val updated=withContext(Dispatchers.IO){FixerApi.updateProfile(current.baseUrl,current.token,profileName,profileBio,if(profilePhotoChanged)profilePhoto else null,"image/jpeg")};myProfile=updated;profileName=updated.displayName;profileBio=updated.bio;profilePhoto=updated.photoData;profilePhotoChanged=false;info="Profile updated.";profileScreen=false}}}){Text(if(busy)"Saving…" else "Done")}}
      Row(Modifier.fillMaxWidth().padding(vertical=18.dp),verticalAlignment=Alignment.CenterVertically){
       ProfileAvatar(profilePhoto,session!!.username,92);Spacer(Modifier.width(16.dp))
       Column(Modifier.weight(1f)){Text("Profile photo",fontWeight=FontWeight.SemiBold);Text("Visible to people who view your profile.",fontSize=12.sp,color=Muted)
@@ -281,7 +281,7 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
      OutlinedTextField(profileBio,{profileBio=it.take(160)},Modifier.fillMaxWidth(),label={Text("Bio")},placeholder={Text("Write a little about yourself")},minLines=3,maxLines=4)
      Text(profileBio.length.toString()+"/160",Modifier.align(Alignment.End),fontSize=11.sp,color=Muted)
      Spacer(Modifier.height(14.dp))
-     Button(onClick={scope.launch{task{val current=session!!;if(profilePhotoChanged&&profilePhoto==null)withContext(Dispatchers.IO){FixerApi.removeProfilePhoto(current.baseUrl,current.token)};val updated=withContext(Dispatchers.IO){FixerApi.updateProfile(current.baseUrl,current.token,profileName,profileBio,if(profilePhotoChanged)profilePhoto else null,"image/jpeg")};myProfile=updated;profileName=updated.displayName;profileBio=updated.bio;profilePhoto=updated.photoData;profilePhotoChanged=false;info="Profile updated.";profileScreen=false}}},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(if(busy)"Saving…" else "Save profile")}
+     Text("Changes are saved when you tap Done.",fontSize=12.sp,color=Muted,modifier=Modifier.padding(top=8.dp))
      Text("Your username is public. Your phone number and email stay private.",fontSize=12.sp,color=Muted,modifier=Modifier.padding(top=12.dp))
      if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)
     }
@@ -294,24 +294,11 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
      Row(Modifier.padding(14.dp),verticalAlignment=Alignment.CenterVertically){ProfileAvatar(myProfile?.photoData,session!!.username,54);Spacer(Modifier.width(12.dp));Column(Modifier.weight(1f)){Text("Edit profile",fontWeight=FontWeight.SemiBold);Text("Profile photo, name and public bio",color=Muted,fontSize=12.sp)};Text("›",color=Muted,fontSize=22.sp)}
     }
     Spacer(Modifier.height(16.dp))
-    Text("Account security",fontWeight=FontWeight.Bold,fontSize=18.sp)
-    Text("Existing accounts can add these details without creating a new account.",color=Muted,fontSize=12.sp)
-    var accountPhone by remember { mutableStateOf("") }
-    var accountEmail by remember { mutableStateOf("") }
-    var accountPassword by remember { mutableStateOf("") }
-    OutlinedTextField(accountPhone,{accountPhone=indianMobileDigits(it)},Modifier.fillMaxWidth(),label={Text("Indian mobile number (+91)")},prefix={Text("+91 ")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Phone),singleLine=true)
-    OutlinedTextField(accountEmail,{accountEmail=it.take(254)},Modifier.fillMaxWidth(),label={Text("Email address")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Email),singleLine=true)
-    OutlinedTextField(accountPassword,{accountPassword=it.take(128)},Modifier.fillMaxWidth(),label={Text("Set password (10+ characters)")},visualTransformation=PasswordVisualTransformation(),singleLine=true)
-    Button(onClick={scope.launch{task{
-     val current=session!!
-     withContext(Dispatchers.IO){FixerApi.updateAccount(current.baseUrl,current.token,"+91"+indianMobileDigits(accountPhone),accountEmail,accountPassword)}
-     info="Account details saved securely."
-     accountPassword=""
-    }}},enabled=!busy&&indianMobileDigits(accountPhone).length==10&&accountEmail.contains("@")&&isValidFixerPassword(accountPassword),modifier=Modifier.fillMaxWidth()){Text("Save account details")}
+    Text("Account credentials are managed during sign-up, login and password recovery. They are not profile fields.",color=Muted,fontSize=12.sp)
     if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error,fontSize=12.sp)
     if(info.isNotBlank())Text(info,color=Purple,fontSize=12.sp)
     Spacer(Modifier.height(16.dp))
-    listOf("Privacy and blocked users","Notifications","Chat appearance","Storage and data","Help and support").forEach { item ->
+    listOf("Privacy and blocked users","Account recovery","Notifications","Chat appearance","Storage and data","Help and support").forEach { item ->
      Card(Modifier.fillMaxWidth().padding(vertical=4.dp),colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(16.dp)) { Row(Modifier.fillMaxWidth().clickable { settingsDialog=item }.padding(16.dp),verticalAlignment=Alignment.CenterVertically) { Text(item,Modifier.weight(1f),fontWeight=FontWeight.Medium);Text("›",color=Muted,fontSize=22.sp) } }
     }
     Spacer(Modifier.weight(1f))
@@ -758,6 +745,7 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
         else blockedIds.forEach { Text("Account ID: "+it.take(8)+"…",fontSize=12.sp,color=Muted) }
         Text("Unblock all removes only your block restrictions.",fontSize=11.sp,color=Muted)
        }
+       "Account recovery" -> Text("Your recovery key is shown only after account creation or a successful password reset. Keep it somewhere safe. If you lose access, use Forgot Password on the sign-in screen with your recovery key. FIXER does not display your existing recovery key in your profile.")
        "Notifications" -> Text(if(Build.VERSION.SDK_INT>=33) "FIXER uses Android notifications when permission and Firebase delivery are configured. You can grant notification permission here." else "Android notification permission is managed by your device. Background push also requires Firebase configuration.")
        "Chat appearance" -> Column {
         Text("Choose the default theme for new and uncustomized chats.")
