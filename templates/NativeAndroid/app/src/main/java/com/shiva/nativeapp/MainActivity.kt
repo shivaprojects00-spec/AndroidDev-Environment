@@ -23,6 +23,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
@@ -317,7 +320,7 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
   } else {
    var draft by remember(active?.id) { mutableStateOf("") }
    var showThemePicker by remember(active?.id) { mutableStateOf(false) }
-   val activeTheme = chatThemes[active!!.id] ?: "Classic"
+   val activeTheme = chatThemes[active!!.id] ?: FixerSessionStore.chatTheme(ctx, active!!.id)
    val chatBackground = when(activeTheme) { "Love" -> Color(0xFFFFF0F4); "Ocean" -> Color(0xFFEAF4FA); "Forest" -> Color(0xFFEDF5EF); "Midnight" -> Color(0xFFECEEF5); else -> Page }
    val ownBubble = when(activeTheme) { "Love" -> Color(0xFFFFDCE8); "Ocean" -> Color(0xFFD8EAF7); "Forest" -> Color(0xFFDCEBDD); "Midnight" -> Color(0xFFDDE1EF); else -> Color(0xFFEDE7FF) }
    var moreMenuExpanded by remember(active?.id) { mutableStateOf(false) }
@@ -332,7 +335,26 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
    LaunchedEffect(messages.size) {
     if (messages.isNotEmpty()) messageListState.animateScrollToItem(messages.lastIndex)
    }
-   Column(Modifier.fillMaxSize().background(chatBackground)) {
+   Column(Modifier.fillMaxSize().background(chatBackground).then(
+    if(activeTheme=="Love") Modifier.drawBehind {
+     val stepX=96.dp.toPx();val stepY=88.dp.toPx();val heartW=14.dp.toPx();val heartH=16.dp.toPx()
+     var row=0
+     var y=28.dp.toPx()
+     while(y<size.height){
+      var x=24.dp.toPx()+(row%2)*stepX/2
+      while(x<size.width){
+       val path=Path().apply {
+        moveTo(x,y+heartH*0.42f)
+        cubicTo(x-heartW*1.15f,y-heartH*0.35f,x-heartW*0.55f,y-heartH*0.9f,x,y-heartH*0.35f)
+        cubicTo(x+heartW*0.55f,y-heartH*0.9f,x+heartW*1.15f,y-heartH*0.35f,x,y+heartH*0.42f)
+       }
+       drawPath(path,Color(0x55E8799A),style=Stroke(width=1.dp.toPx()))
+       x+=stepX
+      }
+      y+=stepY;row++
+     }
+    } else Modifier
+   )) {
     Row(
      Modifier.fillMaxWidth().background(Color.White).padding(10.dp),
      verticalAlignment = Alignment.CenterVertically
@@ -468,7 +490,7 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
     }
 
     if (showThemePicker) {
-     AlertDialog(onDismissRequest={showThemePicker=false},title={Text("Chat theme")},text={Column { listOf("Classic","Love","Ocean","Forest","Midnight").forEach { theme -> Row(Modifier.fillMaxWidth().clickable { chatThemes[active!!.id]=theme;showThemePicker=false }.padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically) { Text(theme,Modifier.weight(1f),fontWeight=if(activeTheme==theme)FontWeight.Bold else FontWeight.Normal);if(activeTheme==theme)Text("Selected",color=Purple,fontSize=12.sp) } } }},confirmButton={TextButton(onClick={showThemePicker=false}){Text("Close")}})
+     AlertDialog(onDismissRequest={showThemePicker=false},title={Text("Chat theme")},text={Column { listOf("Classic","Love","Ocean","Forest","Midnight").forEach { theme -> Row(Modifier.fillMaxWidth().clickable { chatThemes[active!!.id]=theme;FixerSessionStore.saveChatTheme(ctx,active!!.id,theme);showThemePicker=false }.padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically) { Text(theme,Modifier.weight(1f),fontWeight=if(activeTheme==theme)FontWeight.Bold else FontWeight.Normal);if(activeTheme==theme)Text("Selected",color=Purple,fontSize=12.sp) } } }},confirmButton={TextButton(onClick={showThemePicker=false}){Text("Close")}})
     }
 
     if (editingMessageId != null) {
