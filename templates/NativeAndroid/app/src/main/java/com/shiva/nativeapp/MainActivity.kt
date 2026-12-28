@@ -779,7 +779,11 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
         Text("Unblock only the accounts you choose.",fontSize=11.sp,color=Muted)
        }
        "Account recovery" -> Text("Your recovery key is shown only after account creation or a successful password reset. Keep it somewhere safe. If you lose access, use Forgot Password on the sign-in screen with your recovery key. FIXER does not display your existing recovery key in your profile.")
-       "Notifications" -> Text(if(Build.VERSION.SDK_INT>=33) "FIXER uses Android notifications when permission and Firebase delivery are configured. You can grant notification permission here." else "Android notification permission is managed by your device. Background push also requires Firebase configuration.")
+       "Notifications" -> Column {
+        Text(if(Build.VERSION.SDK_INT>=33) "Grant notification permission here. You can also manage it in Android Settings." else "Notification permission is managed by your device.")
+        Spacer(Modifier.height(8.dp))
+        Text(if(com.google.firebase.FirebaseApp.getApps(ctx).isNotEmpty()) "Firebase app configuration is present in this build. Actual push delivery also requires valid server-side Firebase credentials." else "Firebase is not configured in this build. Push notifications will not arrive until Firebase configuration is added.",fontSize=12.sp,color=Muted)
+       }
        "Chat appearance" -> Column {
         Text("Choose the default theme for new and uncustomized chats.")
         listOf("Classic","Love","Ocean","Forest","Midnight").forEach { theme ->
