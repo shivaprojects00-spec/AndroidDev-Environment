@@ -86,7 +86,7 @@ def test_legacy_messages_and_reactions_move_once_after_verification(monkeypatch)
         message = session.get(Message, "s0_legacy-message-001")
         assert message is not None
         assert message.body == "Keep this old chat"
-        assert message.expires_at > datetime.now(timezone.utc)
+        assert message.expires_at.replace(tzinfo=timezone.utc) > datetime.now(timezone.utc)
         reaction = session.scalar(select(MessageReaction).where(
             MessageReaction.message_id == "s0_legacy-message-001"
         ))
