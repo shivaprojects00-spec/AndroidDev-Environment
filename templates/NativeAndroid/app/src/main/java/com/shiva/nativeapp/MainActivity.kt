@@ -189,11 +189,12 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
        when(mode){
         "Create account"->FixerApi.registerAccount(base,user,phone,email,password)
         "Existing device"->FixerApi.loginDevice(base,user)
-        "Forgot Password"->{val result=FixerApi.forgotPassword(base,identifier,recovery,newPassword);recoveryKey=result.optString("recovery_key");result}
+        "Forgot Password"->FixerApi.forgotPassword(base,identifier,recovery,newPassword)
         else->FixerApi.loginPassword(base,identifier,password)
        }
       }
       if(mode=="Forgot Password"){
+       recoveryKey=data.optString("recovery_key")
        info="Password reset successful. Old devices have been signed out. Save the new recovery key."
        recovery=""
        newPassword=""
