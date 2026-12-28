@@ -73,7 +73,7 @@ class UserReport(Base):
 class DeviceCredential(Base):
     __tablename__ = "device_credentials"
     __table_args__ = (
-        UniqueConstraint("fingerprint", name="uq_device_fingerprint"),
+        UniqueConstraint("user_id", "fingerprint", name="uq_device_user_fingerprint"),
         Index("ix_device_credentials_user", "user_id"),
     )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
