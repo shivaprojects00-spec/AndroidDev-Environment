@@ -71,10 +71,21 @@ class PushTokenIn(BaseModel):
     token: str = Field(min_length=20, max_length=512)
 
 
+def validate_password_strength(value: str) -> str:
+    if not any(ch.isalpha() for ch in value) or not any(ch.isdigit() for ch in value) or not any(not ch.isalnum() for ch in value):
+        raise ValueError("Password must include letters, numbers, and at least one symbol")
+    return value
+
+
 class AccountRegisterIn(DeviceProofIn):
     phone_number: str = Field(min_length=8, max_length=24)
     email: str = Field(min_length=5, max_length=254)
     password: str = Field(min_length=10, max_length=128)
+
+    @field_validator("password")
+    @classmethod
+    def strong_password(cls, value: str) -> str:
+        return validate_password_strength(value)
 
     @field_validator("phone_number")
     @classmethod
@@ -107,11 +118,21 @@ class ForgotPasswordIn(BaseModel):
     recovery_key: str = Field(min_length=12, max_length=128)
     new_password: str = Field(min_length=10, max_length=128)
 
+    @field_validator("new_password")
+    @classmethod
+    def strong_new_password(cls, value: str) -> str:
+        return validate_password_strength(value)
+
 
 class AccountUpdateIn(BaseModel):
     phone_number: str = Field(min_length=8, max_length=24)
     email: str = Field(min_length=5, max_length=254)
     password: str = Field(min_length=10, max_length=128)
+
+    @field_validator("password")
+    @classmethod
+    def strong_password(cls, value: str) -> str:
+        return validate_password_strength(value)
 
     @field_validator("phone_number")
     @classmethod
