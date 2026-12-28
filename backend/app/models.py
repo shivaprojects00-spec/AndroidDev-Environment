@@ -16,10 +16,16 @@ class User(Base):
     __table_args__ = (
         CheckConstraint("length(username) BETWEEN 3 AND 24", name="ck_users_username_length"),
         Index("ix_users_username_normalized", "username_normalized", unique=True),
+        Index("ix_users_phone_normalized", "phone_normalized", unique=True),
+        Index("ix_users_email_normalized", "email_normalized", unique=True),
     )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     username: Mapped[str] = mapped_column(String(24), nullable=False)
     username_normalized: Mapped[str] = mapped_column(String(24), nullable=False)
+    phone_number: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    phone_normalized: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    email: Mapped[str | None] = mapped_column(String(254), nullable=True)
+    email_normalized: Mapped[str | None] = mapped_column(String(254), nullable=True)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     recovery_key_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
