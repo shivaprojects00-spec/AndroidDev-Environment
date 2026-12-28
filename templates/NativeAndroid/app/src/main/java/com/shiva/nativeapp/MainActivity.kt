@@ -1,5 +1,9 @@
 package com.shiva.nativeapp
 import android.os.Bundle
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.Base64
+import java.io.ByteArrayOutputStream
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -29,6 +33,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.draw.drawBehind
@@ -51,6 +56,11 @@ import androidx.compose.runtime.rememberUpdatedState
 import org.json.JSONObject
 import java.util.UUID
 import java.net.URL
+@Composable private fun ProfileAvatar(photoData:String?,username:String,size:Int){
+ val bitmap=remember(photoData){runCatching{photoData?.let{val bytes=Base64.decode(it,Base64.DEFAULT);BitmapFactory.decodeByteArray(bytes,0,bytes.size)?.asImageBitmap()}}.getOrNull()}
+ Box(Modifier.size(size.dp).background(Color(0xFFE9DFFF),CircleShape),contentAlignment=Alignment.Center){if(bitmap!=null)Image(bitmap=bitmap,contentDescription="Profile photo",modifier=Modifier.fillMaxSize(),contentScale=ContentScale.Crop) else Text(username.take(1).uppercase(),color=Purple,fontWeight=FontWeight.Bold,fontSize=(size/2).sp)}
+}
+private fun bitmapToProfileData(bitmap:Bitmap):String{val scaled=Bitmap.createScaledBitmap(bitmap,512,512,true);val out=ByteArrayOutputStream();var quality=85;do{out.reset();scaled.compress(Bitmap.CompressFormat.JPEG,quality,out);quality-=10}while(out.size()>280_000&&quality>=35);return Base64.encodeToString(out.toByteArray(),Base64.NO_WRAP)}
 private fun sanitizeFixerUsername(value:String):String=value.filter { it in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_" }.take(24)
 private fun isValidFixerPassword(value:String):Boolean=value.length>=10 && value.any{it.isLetter()} && value.any{it.isDigit()} && value.any{!it.isLetterOrDigit()}
 private fun indianMobileDigits(value:String):String{val digits=value.filter{it.isDigit()};return (if(digits.length==12&&digits.startsWith("91"))digits.drop(2) else digits).take(10)}
@@ -87,7 +97,10 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
    }
   }
  }
- var inbox by remember{mutableStateOf(emptyList<FixerConversation>())};var inboxLoaded by remember{mutableStateOf(false)};var blockedIds by remember{mutableStateOf(emptySet<String>())};var query by remember{mutableStateOf("")};var searchMessage by remember{mutableStateOf("")};var results by remember{mutableStateOf(emptyList<FixerPeer>())};var selectedPeer by remember{mutableStateOf<FixerPeer?>(null)};var active by remember{mutableStateOf<FixerConversation?>(null)};var messages by remember{mutableStateOf(emptyList<FixerMessage>())};var myId by remember{mutableStateOf(session?.userId.orEmpty())};var showSettings by remember{mutableStateOf(false)};var showAccountSwitcher by remember{mutableStateOf(false)};var settingsDialog by remember{mutableStateOf("")};val chatThemes=remember{mutableStateMapOf<String,String>()}
+ var inbox by remember{mutableStateOf(emptyList<FixerConversation>())};var inboxLoaded by remember{mutableStateOf(false)};var blockedIds by remember{mutableStateOf(emptySet<String>())};var query by remember{mutableStateOf("")};var searchMessage by remember{mutableStateOf("")};var results by remember{mutableStateOf(emptyList<FixerPeer>())};var selectedPeer by remember{mutableStateOf<FixerPeer?>(null)};var active by remember{mutableStateOf<FixerConversation?>(null)};var messages by remember{mutableStateOf(emptyList<FixerMessage>())};var myId by remember{mutableStateOf(session?.userId.orEmpty())};var showSettings by remember{mutableStateOf(false)};var profileScreen by remember{mutableStateOf(false)};var publicProfile by remember{mutableStateOf<FixerProfile?>(null)};var myProfile by remember{mutableStateOf<FixerProfile?>(null)};var profileName by remember{mutableStateOf("")};var profileBio by remember{mutableStateOf("")};var profilePhoto by remember{mutableStateOf<String?>(null)};var profilePhotoChanged by remember{mutableStateOf(false)};var showAccountSwitcher by remember{mutableStateOf(false)};var settingsDialog by remember{mutableStateOf("")};val chatThemes=remember{mutableStateMapOf<String,String>()}
+ val cameraLauncher=rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()){bitmap->if(bitmap!=null){profilePhoto=bitmapToProfileData(bitmap);profilePhotoChanged=true}}
+ val cameraPermissionLauncher=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){granted->if(granted)cameraLauncher.launch(null) else error="Camera permission is needed to take a profile photo."}
+ val galleryLauncher=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){uri->if(uri!=null)runCatching{ctx.contentResolver.openInputStream(uri)?.use{BitmapFactory.decodeStream(it)}?.let{bitmap->profilePhoto=bitmapToProfileData(bitmap);profilePhotoChanged=true}}.onFailure{error="Could not read selected photo."}}
  val realtime = remember { FixerRealtime() }
  fun expireSession() {
   FixerOutboxScheduler.cancel(ctx)
@@ -286,10 +299,7 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
      Modifier.fillMaxWidth().background(Color.White).padding(16.dp),
      verticalAlignment = Alignment.CenterVertically
     ) {
-     Column(Modifier.weight(1f)) {
-      Text("FIXER", fontSize = 25.sp, fontWeight = FontWeight.ExtraBold)
-      Text("@"+session!!.username, color = Muted, fontSize = 12.sp)
-     }
+     Row(Modifier.weight(1f).clickable{profileScreen=true}.padding(end=8.dp),verticalAlignment=Alignment.CenterVertically){ProfileAvatar(myProfile?.photoData,session!!.username,48);Spacer(Modifier.width(10.dp));Column{Text(myProfile?.displayName?.ifBlank{session!!.username}?:session!!.username,fontSize=19.sp,fontWeight=FontWeight.Bold);Text("@"+session!!.username,color=Muted,fontSize=12.sp)}}
      TextButton(onClick = { scope.launch { task { refreshInbox(session!!) } } }) { Text("Refresh") }
      TextButton(onClick = { showSettings=true }) { Text("Settings") }
      TextButton(onClick = { logoutNow() }) { Text("Logout") }
@@ -321,11 +331,9 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
      }
 
      results.forEach { peer ->
-      Row(
-       modifier = Modifier.fillMaxWidth().clickable { selectedPeer=peer }.padding(8.dp),
-       verticalAlignment = Alignment.CenterVertically
-      ) {
-       Text("@"+peer.username, Modifier.weight(1f))
+      Row(modifier=Modifier.fillMaxWidth().clickable{selectedPeer=peer}.padding(8.dp),verticalAlignment=Alignment.CenterVertically){
+       ProfileAvatar(peer.photoData,peer.username,44);Spacer(Modifier.width(10.dp))
+       Column(Modifier.weight(1f)){Text(peer.displayName.ifBlank{peer.username},fontWeight=FontWeight.SemiBold);Text("@"+peer.username,color=Muted,fontSize=12.sp)}
        TextButton(onClick = {
         scope.launch {
          task {
