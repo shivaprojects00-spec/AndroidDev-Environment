@@ -52,7 +52,7 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
  var session by remember{mutableStateOf(FixerSessionStore.load(ctx))}
  var showSplash by remember{mutableStateOf(true)}
  LaunchedEffect(Unit){delay(1200);showSplash=false}
- var mode by remember{mutableStateOf("Continue")};var base by remember{mutableStateOf(FixerSessionStore.lastBaseUrl(ctx).ifBlank { "https://fixer-api-opj8.onrender.com" })};var user by remember{mutableStateOf("")};var recovery by remember{mutableStateOf("")}
+ var mode by remember{mutableStateOf("Log in")};var base by remember{mutableStateOf(FixerSessionStore.lastBaseUrl(ctx).ifBlank { "https://fixer-api-opj8.onrender.com" })};var user by remember{mutableStateOf("")};var identifier by remember{mutableStateOf("")};var phone by remember{mutableStateOf("")};var email by remember{mutableStateOf("")};var password by remember{mutableStateOf("")};var newPassword by remember{mutableStateOf("")};var recovery by remember{mutableStateOf("")}
  var busy by remember{mutableStateOf(false)};var error by remember{mutableStateOf("")};var info by remember{mutableStateOf("")};var recoveryKey by remember{mutableStateOf("")}
  var inbox by remember{mutableStateOf(emptyList<FixerConversation>())};var blockedIds by remember{mutableStateOf(emptySet<String>())};var query by remember{mutableStateOf("")};var results by remember{mutableStateOf(emptyList<FixerPeer>())};var active by remember{mutableStateOf<FixerConversation?>(null)};var messages by remember{mutableStateOf(emptyList<FixerMessage>())};var myId by remember{mutableStateOf(session?.userId.orEmpty())};var showSettings by remember{mutableStateOf(false)};val chatThemes=remember{mutableStateMapOf<String,String>()}
  val realtime = remember { FixerRealtime() }
@@ -128,43 +128,64 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
  MaterialTheme(colorScheme=lightColorScheme(primary=Purple,background=Page,surface=Color.White,onBackground=Ink,onSurface=Ink)){
   if(showSplash){Box(Modifier.fillMaxSize().background(Color.White),contentAlignment=Alignment.Center){Image(painterResource(R.drawable.fixer_logo),"FIXER logo",Modifier.fillMaxWidth().padding(horizontal=18.dp),contentScale=ContentScale.Fit)}}else if(session==null){
    Column(Modifier.fillMaxSize().background(Page).padding(horizontal=24.dp),verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally){
-    Text("FIXER",fontSize=36.sp,fontWeight=FontWeight.ExtraBold,color=Ink);Text("A calmer space for meaningful conversations.",color=Muted,fontSize=13.sp)
-    Spacer(Modifier.height(28.dp))
-    Card(Modifier.fillMaxWidth(),shape=RoundedCornerShape(26.dp),colors=CardDefaults.cardColors(containerColor=Color.White),elevation=CardDefaults.cardElevation(defaultElevation=3.dp)) { Column(Modifier.padding(20.dp)) {
-    Text("Welcome",fontSize=23.sp,fontWeight=FontWeight.Bold,color=Ink);Text("Continue with your unique username",color=Muted,fontSize=13.sp)
-    Spacer(Modifier.height(18.dp))
-    Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){
-     listOf("Continue","Create username","Recover").forEach{FilterChip(mode==it,{mode=it},label={Text(when(it){"Continue"->"Log in";"Create username"->"Create";else->"Recover"})})}
-    }
-    OutlinedTextField(user,{user=sanitizeFixerUsername(it)},Modifier.fillMaxWidth(),label={Text("Username")},placeholder={Text("your_username")},singleLine=true)
-    if(mode=="Recover"){
-     OutlinedTextField(recovery,{recovery=it.take(128)},Modifier.fillMaxWidth(),label={Text("One-time recovery key")},singleLine=true)
-    }
-    if(mode=="Recover") Text("Use the recovery key saved when you created your account.",color=Muted,fontSize=12.sp)
-    Spacer(Modifier.height(16.dp))
-    Button(onClick={scope.launch{task{
-     val data=withContext(Dispatchers.IO){
-      when(mode){
-       "Create username"->FixerApi.registerDevice(base,user)
-       "Recover"->FixerApi.recoverDevice(base,user,recovery)
-       else->FixerApi.loginDevice(base,user)
+    Text("FIXER",fontSize=36.sp,fontWeight=FontWeight.ExtraBold,color=Ink)
+    Text("A calmer space for meaningful conversations.",color=Muted,fontSize=13.sp)
+    Spacer(Modifier.height(24.dp))
+    Card(Modifier.fillMaxWidth(),shape=RoundedCornerShape(26.dp),colors=CardDefaults.cardColors(containerColor=Color.White),elevation=CardDefaults.cardElevation(defaultElevation=3.dp)) { Column(Modifier.padding(18.dp)) {
+     Text("Welcome",fontSize=23.sp,fontWeight=FontWeight.Bold,color=Ink)
+     Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
+      listOf("Log in","Create account","Forgot Password").forEach{tab->FilterChip(mode==tab,{mode=tab;error="";info=""},label={Text(tab,fontSize=11.sp)})}
+     }
+     if(mode=="Create account"){
+      OutlinedTextField(user,{user=sanitizeFixerUsername(it)},Modifier.fillMaxWidth(),label={Text("Unique username")},singleLine=true)
+      OutlinedTextField(phone,{phone=it.take(24)},Modifier.fillMaxWidth(),label={Text("Phone number with country code")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Phone),singleLine=true)
+      OutlinedTextField(email,{email=it.take(254)},Modifier.fillMaxWidth(),label={Text("Email address")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Email),singleLine=true)
+      OutlinedTextField(password,{password=it.take(128)},Modifier.fillMaxWidth(),label={Text("Password (10+ characters)")},visualTransformation=PasswordVisualTransformation(),singleLine=true)
+     }else{
+      OutlinedTextField(identifier,{identifier=it.take(254)},Modifier.fillMaxWidth(),label={Text("Phone number, email or username")},singleLine=true)
+      if(mode=="Log in"){
+       OutlinedTextField(password,{password=it.take(128)},Modifier.fillMaxWidth(),label={Text("Password")},visualTransformation=PasswordVisualTransformation(),singleLine=true)
+      }else{
+       OutlinedTextField(recovery,{recovery=it.take(128)},Modifier.fillMaxWidth(),label={Text("Recovery key")},singleLine=true)
+       OutlinedTextField(newPassword,{newPassword=it.take(128)},Modifier.fillMaxWidth(),label={Text("New password (10+ characters)")},visualTransformation=PasswordVisualTransformation(),singleLine=true)
+       Text("Recovery key is used only in this Forgot Password section.",color=Muted,fontSize=11.sp)
       }
      }
-     val token=data.getString("access_token")
-     val u=data.getJSONObject("user").getString("username")
-     myId=data.getJSONObject("user").getString("id")
-     FixerSessionStore.save(ctx,base,u,myId,token)
-     session=FixerSession(base.trimEnd('/'),u,myId,token)
-     if(mode=="Create username"||mode=="Recover")recoveryKey=data.optString("recovery_key")
-    }}},enabled=!busy&&isValidFixerBaseUrl(base)&&user.length>=3&&(mode!="Recover"||recovery.isNotBlank()),modifier=Modifier.fillMaxWidth()){
-     Text(if(busy)"Please wait…" else when(mode){"Create username"->"Create account";"Recover"->"Recover account";else->"Continue"})
-    }
-    if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)
-    if(info.isNotBlank())Text(info,color=Purple)
-    Text("No password or social sign-in. Your device is secured privately.",color=Muted,fontSize=11.sp,modifier=Modifier.padding(top=14.dp))
-    } }
+     Spacer(Modifier.height(14.dp))
+     Button(onClick={scope.launch{task{
+      val data=withContext(Dispatchers.IO){
+       when(mode){
+        "Create account"->FixerApi.registerAccount(base,user,phone,email,password)
+        "Forgot Password"->{val result=FixerApi.forgotPassword(base,identifier,recovery,newPassword);recoveryKey=result.optString("recovery_key");result}
+        else->FixerApi.loginPassword(base,identifier,password)
+       }
+      }
+      if(mode=="Forgot Password"){
+       info="Password reset successful. Old devices have been signed out. Save the new recovery key."
+       recovery=""
+       newPassword=""
+      }else{
+       val token=data.getString("access_token")
+       val u=data.getJSONObject("user").getString("username")
+       myId=data.getJSONObject("user").getString("id")
+       FixerSessionStore.save(ctx,base,u,myId,token)
+       session=FixerSession(base.trimEnd('/'),u,myId,token)
+       if(mode=="Create account")recoveryKey=data.optString("recovery_key")
+       password=""
+      }
+     }}},enabled=!busy&&isValidFixerBaseUrl(base)&&when(mode){
+      "Create account"->user.length>=3&&phone.length>=8&&email.contains("@")&&password.length>=10
+      "Forgot Password"->identifier.length>=3&&recovery.length>=12&&newPassword.length>=10
+      else->identifier.length>=3&&password.isNotBlank()
+     },modifier=Modifier.fillMaxWidth()){
+      Text(if(busy)"Please wait…" else when(mode){"Create account"->"Create account";"Forgot Password"->"Reset password";else->"Log in"})
+     }
+     if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error,fontSize=12.sp)
+     if(info.isNotBlank())Text(info,color=Purple,fontSize=12.sp)
+     Text("Account details remain saved. Chat messages expire after 20 days.",color=Muted,fontSize=11.sp,modifier=Modifier.padding(top=12.dp))
+    }}
    }
-  } else if (showSettings) {
+   else if (showSettings) {
    Column(Modifier.fillMaxSize().background(Page).padding(20.dp)) {
     Row(verticalAlignment=Alignment.CenterVertically) { Text("Settings",fontSize=26.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));TextButton(onClick={showSettings=false}){Text("Done")} }
     Text("@"+session!!.username,color=Muted,fontSize=13.sp)
