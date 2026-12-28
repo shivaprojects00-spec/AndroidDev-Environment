@@ -97,7 +97,7 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
    }
   }
  }
- var inbox by remember{mutableStateOf(emptyList<FixerConversation>())};var inboxLoaded by remember{mutableStateOf(false)};var blockedIds by remember{mutableStateOf(emptySet<String>())};var query by remember{mutableStateOf("")};var searchMessage by remember{mutableStateOf("")};var results by remember{mutableStateOf(emptyList<FixerPeer>())};var selectedPeer by remember{mutableStateOf<FixerPeer?>(null)};var active by remember{mutableStateOf<FixerConversation?>(null)};var messages by remember{mutableStateOf(emptyList<FixerMessage>())};var myId by remember{mutableStateOf(session?.userId.orEmpty())};var showSettings by remember{mutableStateOf(false)};var profileScreen by remember{mutableStateOf(false)};var publicProfile by remember{mutableStateOf<FixerProfile?>(null)};var myProfile by remember{mutableStateOf<FixerProfile?>(null)};var profileName by remember{mutableStateOf("")};var profileBio by remember{mutableStateOf("")};var profilePhoto by remember{mutableStateOf<String?>(null)};var profilePhotoChanged by remember{mutableStateOf(false)};var showAccountSwitcher by remember{mutableStateOf(false)};var settingsDialog by remember{mutableStateOf("")};var currentPasswordInput by remember{mutableStateOf("")};var newPasswordInput by remember{mutableStateOf("")};var privacySettings by remember{mutableStateOf(FixerPrivacySettings())};val chatThemes=remember{mutableStateMapOf<String,String>()}
+ var inbox by remember{mutableStateOf(emptyList<FixerConversation>())};var inboxLoaded by remember{mutableStateOf(false)};var archivedMode by remember{mutableStateOf(false)};var blockedIds by remember{mutableStateOf(emptySet<String>())};var query by remember{mutableStateOf("")};var searchMessage by remember{mutableStateOf("")};var results by remember{mutableStateOf(emptyList<FixerPeer>())};var selectedPeer by remember{mutableStateOf<FixerPeer?>(null)};var active by remember{mutableStateOf<FixerConversation?>(null)};var messages by remember{mutableStateOf(emptyList<FixerMessage>())};var myId by remember{mutableStateOf(session?.userId.orEmpty())};var showSettings by remember{mutableStateOf(false)};var profileScreen by remember{mutableStateOf(false)};var publicProfile by remember{mutableStateOf<FixerProfile?>(null)};var myProfile by remember{mutableStateOf<FixerProfile?>(null)};var profileName by remember{mutableStateOf("")};var profileBio by remember{mutableStateOf("")};var profilePhoto by remember{mutableStateOf<String?>(null)};var profilePhotoChanged by remember{mutableStateOf(false)};var showAccountSwitcher by remember{mutableStateOf(false)};var settingsDialog by remember{mutableStateOf("")};var currentPasswordInput by remember{mutableStateOf("")};var newPasswordInput by remember{mutableStateOf("")};var privacySettings by remember{mutableStateOf(FixerPrivacySettings())};val chatThemes=remember{mutableStateMapOf<String,String>()}
  val cameraLauncher=rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()){bitmap->if(bitmap!=null){profilePhoto=bitmapToProfileData(bitmap);profilePhotoChanged=true}}
  val cameraPermissionLauncher=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){granted->if(granted)cameraLauncher.launch(null) else error="Camera permission is needed to take a profile photo."}
  val galleryLauncher=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){uri->if(uri!=null)runCatching{ctx.contentResolver.openInputStream(uri)?.use{BitmapFactory.decodeStream(it)}?.let{bitmap->profilePhoto=bitmapToProfileData(bitmap);profilePhotoChanged=true}}.onFailure{error="Could not read selected photo."}}
@@ -105,13 +105,14 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
  fun expireSession() {
   FixerOutboxScheduler.cancel(ctx)
   FixerSessionStore.clear(ctx)
+  archivedMode=false
   session = null
   blockedIds = emptySet()
   error = "Session expired. Sign in again to continue."
  }
  val latestActive by rememberUpdatedState(active)
  suspend fun task(block:suspend()->Unit){busy=true;error="";try{block()}catch(e:Exception){if(e is FixerApiException && e.statusCode==401 && session!=null)expireSession() else error=e.message?:"Something went wrong"}finally{busy=false}}
- suspend fun refreshInbox(s:FixerSession){inbox=withContext(Dispatchers.IO){FixerApi.conversations(s.baseUrl,s.token)};inboxLoaded=true}
+ suspend fun refreshInbox(s:FixerSession,archived:Boolean=archivedMode){inbox=withContext(Dispatchers.IO){FixerApi.conversations(s.baseUrl,s.token,archived)};inboxLoaded=true}
  suspend fun refreshMessages(s:FixerSession,c:FixerConversation){
   val serverMessages=withContext(Dispatchers.IO){FixerApi.messages(s.baseUrl,s.token,c.id)}
   val queued=withContext(Dispatchers.IO){FixerOutbox(ctx).use{it.pending(s.userId,c.id)}}
@@ -122,7 +123,7 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
   val current=session ?: return
   FixerOutboxScheduler.cancel(ctx)
   FixerSessionStore.clear(ctx)
-  session=null;sessionUnlocked=true;inbox=emptyList();inboxLoaded=false;active=null;messages=emptyList();results=emptyList();selectedPeer=null;settingsDialog="";blockedIds=emptySet();showSettings=false
+  session=null;sessionUnlocked=true;inbox=emptyList();inboxLoaded=false;archivedMode=false;active=null;messages=emptyList();results=emptyList();selectedPeer=null;settingsDialog="";blockedIds=emptySet();showSettings=false
   error="";info="";busy=false
   scope.launch(Dispatchers.IO){runCatching{FixerApi.clearPushToken(current.baseUrl,current.token)}}
  }
@@ -312,7 +313,8 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
      verticalAlignment = Alignment.CenterVertically
     ) {
      Row(Modifier.weight(1f).clickable{profileScreen=true}.padding(end=8.dp),verticalAlignment=Alignment.CenterVertically){ProfileAvatar(myProfile?.photoData,session!!.username,48);Spacer(Modifier.width(10.dp));Column{Text(myProfile?.displayName?.ifBlank{session!!.username}?:session!!.username,fontSize=19.sp,fontWeight=FontWeight.Bold);Text("@"+session!!.username,color=Muted,fontSize=12.sp)}}
-     TextButton(onClick = { scope.launch { task { refreshInbox(session!!) } } }) { Text("Refresh") }
+     TextButton(onClick = { scope.launch { task { refreshInbox(session!!,archivedMode) } } }) { Text("Refresh") }
+     TextButton(onClick = { val next=!archivedMode;archivedMode=next;scope.launch{task{refreshInbox(session!!,next)}} }) { Text(if(archivedMode)"Inbox" else "Archived") }
      TextButton(onClick = { showSettings=true }) { Text("Settings") }
      TextButton(onClick = { logoutNow() }) { Text("Logout") }
     }
@@ -386,10 +388,16 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
         Text(conversation.peer.take(1).uppercase(), color = Purple, fontWeight = FontWeight.Bold)
        }
        Spacer(Modifier.width(12.dp))
-       Column {
+       Column(Modifier.weight(1f)) {
         Text(conversation.peer, fontWeight = FontWeight.SemiBold)
         Text(conversation.lastMessage.ifBlank { "Start a conversation" }, color = Muted, fontSize = 12.sp)
        }
+       TextButton(enabled=!busy,onClick={scope.launch{task{
+        val current=session!!
+        withContext(Dispatchers.IO){if(archivedMode)FixerApi.unarchiveConversation(current.baseUrl,current.token,conversation.id) else FixerApi.archiveConversation(current.baseUrl,current.token,conversation.id)}
+        refreshInbox(current,archivedMode)
+        info=if(archivedMode)"Chat restored to inbox." else "Chat archived."
+       }}}){Text(if(archivedMode)"Unarchive" else "Archive")}
       }
       HorizontalDivider()
      }
@@ -440,7 +448,7 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
      TextButton(onClick = {
       active = null
       messages = emptyList()
-      scope.launch { task { refreshInbox(session!!) } }
+      scope.launch { task { refreshInbox(session!!,archivedMode) } }
      }) { Text("Back") }
      Column(Modifier.weight(1f)) { Text(active!!.peer, fontSize = 17.sp, fontWeight = FontWeight.Bold);Text("Private conversation",fontSize=11.sp,color=Muted) }
      TextButton(onClick = { showThemePicker=true }) { Text("Theme") }
@@ -818,7 +826,7 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
     title={Text("Switch account")},
     text={Column{if(accounts.isEmpty())Text("No other saved accounts on this device.") else accounts.forEach{account->TextButton(onClick={
      val restored=FixerSessionStore.activate(ctx,account)
-     if(restored!=null){session=restored;myId=restored.userId;active=null;messages=emptyList();inbox=emptyList();inboxLoaded=false;results=emptyList();error="";info=""}
+     if(restored!=null){session=restored;myId=restored.userId;active=null;messages=emptyList();inbox=emptyList();inboxLoaded=false;archivedMode=false;results=emptyList();error="";info=""}
      showAccountSwitcher=false
     }){Text("@"+account)} }}},
     confirmButton={TextButton(onClick={showAccountSwitcher=false}){Text("Close")}},

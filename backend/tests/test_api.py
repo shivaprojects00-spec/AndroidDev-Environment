@@ -597,3 +597,25 @@ def test_privacy_preferences_hide_profile_fields_and_disable_read_receipts():
     assert read.json()["status"] == "read_receipts_disabled"
     history = client.get(f"/conversations/{conversation}/messages", headers=alice)
     assert history.json()["messages"][0]["read_at"] is None
+    assert history.json()["messages"][0]["delivered_at"] is not None
+
+
+
+def test_conversation_archive_is_private_and_can_be_restored():
+    _, alice = register("ArchiveAlice")
+    _, bob = register("ArchiveBob")
+    created = client.post("/conversations", json={"username": "ArchiveBob"}, headers=alice)
+    assert created.status_code == 201
+    conversation_id = created.json()["conversation_id"]
+
+    assert any(item["conversation_id"] == conversation_id for item in client.get("/conversations", headers=alice).json()["conversations"])
+    archived = client.post(f"/conversations/{conversation_id}/archive", headers=alice)
+    assert archived.status_code == 200
+    assert all(item["conversation_id"] != conversation_id for item in client.get("/conversations", headers=alice).json()["conversations"])
+    assert any(item["conversation_id"] == conversation_id for item in client.get("/conversations?archived=true", headers=alice).json()["conversations"])
+    assert any(item["conversation_id"] == conversation_id for item in client.get("/conversations", headers=bob).json()["conversations"])
+
+    restored = client.delete(f"/conversations/{conversation_id}/archive", headers=alice)
+    assert restored.status_code == 200
+    assert any(item["conversation_id"] == conversation_id for item in client.get("/conversations", headers=alice).json()["conversations"])
+    assert client.get("/conversations?archived=true", headers=alice).json()["conversations"] == []

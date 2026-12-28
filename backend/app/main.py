@@ -61,6 +61,12 @@ async def lifespan(_app: FastAPI):
         if "storage_shard" not in columns:
             with engine.begin() as connection:
                 connection.execute(text("ALTER TABLE conversations ADD COLUMN storage_shard VARCHAR(16) NOT NULL DEFAULT 's0'"))
+    if "conversation_members" in tables:
+        columns = {column["name"] for column in inspector.get_columns("conversation_members")}
+        if "archived_at" not in columns:
+            column_type = "TIMESTAMP WITH TIME ZONE" if engine.dialect.name == "postgresql" else "DATETIME"
+            with engine.begin() as connection:
+                connection.execute(text(f"ALTER TABLE conversation_members ADD COLUMN archived_at {column_type}"))
     if "users" in tables:
         columns = {column["name"] for column in inspector.get_columns("users")}
         with engine.begin() as connection:
@@ -677,10 +683,12 @@ def create_conversation(payload: ConversationCreateIn, me: User = Depends(curren
 
 
 @app.get("/conversations")
-def list_conversations(me: User = Depends(current_user), db: Session = Depends(get_db)):
+def list_conversations(archived: bool = Query(default=False), me: User = Depends(current_user), db: Session = Depends(get_db)):
     memberships = db.scalars(select(ConversationMember).where(ConversationMember.user_id == me.id)).all()
     results = []
     for membership in memberships:
+        if archived != (membership.archived_at is not None):
+            continue
         conversation = db.get(Conversation, membership.conversation_id)
         if conversation is None:
             continue
@@ -700,6 +708,32 @@ def list_conversations(me: User = Depends(current_user), db: Session = Depends(g
             "last_message": None if latest is None else serialize_message(latest),
             "storage_available": storage_available})
     return {"conversations": results}
+
+
+@app.post("/conversations/{conversation_id}/archive")
+def archive_conversation(conversation_id: str, me: User = Depends(current_user), db: Session = Depends(get_db)):
+    membership = db.scalar(select(ConversationMember).where(
+        ConversationMember.conversation_id == conversation_id,
+        ConversationMember.user_id == me.id,
+    ))
+    if membership is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    membership.archived_at = datetime.now(timezone.utc)
+    db.commit()
+    return {"status": "archived", "conversation_id": conversation_id}
+
+
+@app.delete("/conversations/{conversation_id}/archive")
+def unarchive_conversation(conversation_id: str, me: User = Depends(current_user), db: Session = Depends(get_db)):
+    membership = db.scalar(select(ConversationMember).where(
+        ConversationMember.conversation_id == conversation_id,
+        ConversationMember.user_id == me.id,
+    ))
+    if membership is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    membership.archived_at = None
+    db.commit()
+    return {"status": "unarchived", "conversation_id": conversation_id}
 
 
 @app.post("/conversations/{conversation_id}/messages", status_code=201)
@@ -873,9 +907,13 @@ async def mark_read(message_id: str, me: User = Depends(current_user), db: Sessi
             if message.sender_user_id == me.id:
                 raise HTTPException(status_code=403, detail="Sender cannot acknowledge own message")
             privacy = db.get(UserPrivacy, me.id)
-            if privacy is not None and not privacy.read_receipts_enabled:
-                return {"status": "read_receipts_disabled", "message_id": message.id, "changed": False}
             now = datetime.now(timezone.utc)
+            if privacy is not None and not privacy.read_receipts_enabled:
+                if message.delivered_at is None:
+                    message.delivered_at = now
+                    shard_db.commit()
+                    await connections.send_user(message.sender_user_id, {"type": "message.delivered", "message_id": message.id})
+                return {"status": "read_receipts_disabled", "message_id": message.id, "changed": False}
             changed = message.read_at is None
             if message.delivered_at is None:
                 message.delivered_at = now
