@@ -52,6 +52,7 @@ import org.json.JSONObject
 import java.util.UUID
 import java.net.URL
 private fun sanitizeFixerUsername(value:String):String=value.filter { it in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_" }.take(24)
+private fun isValidFixerPassword(value:String):Boolean=value.length>=10 && value.any{it.isLetter()} && value.any{it.isDigit()} && value.any{!it.isLetterOrDigit()}
 private fun isValidFixerBaseUrl(value:String):Boolean=runCatching{val u=URL(value.trim());u.protocol=="https"||(u.protocol=="http"&&(u.host=="127.0.0.1"||u.host=="localhost"))}.getOrDefault(false)
 private val Purple=Color(0xFF6845E8);private val Page=Color(0xFFF8F8FC);private val Ink=Color(0xFF17172A);private val Muted=Color(0xFF85859A)
 class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);setContent{FixerApp()}}}
@@ -85,7 +86,7 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
    }
   }
  }
- var inbox by remember{mutableStateOf(emptyList<FixerConversation>())};var inboxLoaded by remember{mutableStateOf(false)};var blockedIds by remember{mutableStateOf(emptySet<String>())};var query by remember{mutableStateOf("")};var results by remember{mutableStateOf(emptyList<FixerPeer>())};var selectedPeer by remember{mutableStateOf<FixerPeer?>(null)};var active by remember{mutableStateOf<FixerConversation?>(null)};var messages by remember{mutableStateOf(emptyList<FixerMessage>())};var myId by remember{mutableStateOf(session?.userId.orEmpty())};var showSettings by remember{mutableStateOf(false)};var settingsDialog by remember{mutableStateOf("")};val chatThemes=remember{mutableStateMapOf<String,String>()}
+ var inbox by remember{mutableStateOf(emptyList<FixerConversation>())};var inboxLoaded by remember{mutableStateOf(false)};var blockedIds by remember{mutableStateOf(emptySet<String>())};var query by remember{mutableStateOf("")};var searchMessage by remember{mutableStateOf("")};var results by remember{mutableStateOf(emptyList<FixerPeer>())};var selectedPeer by remember{mutableStateOf<FixerPeer?>(null)};var active by remember{mutableStateOf<FixerConversation?>(null)};var messages by remember{mutableStateOf(emptyList<FixerMessage>())};var myId by remember{mutableStateOf(session?.userId.orEmpty())};var showSettings by remember{mutableStateOf(false)};var settingsDialog by remember{mutableStateOf("")};val chatThemes=remember{mutableStateMapOf<String,String>()}
  val realtime = remember { FixerRealtime() }
  fun expireSession() {
   FixerOutboxScheduler.cancel(ctx)
@@ -178,9 +179,9 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
      }
      if(mode=="Create account"){
       OutlinedTextField(user,{user=sanitizeFixerUsername(it)},Modifier.fillMaxWidth(),label={Text("Unique username")},singleLine=true)
-      OutlinedTextField(phone,{phone=it.take(24)},Modifier.fillMaxWidth(),label={Text("Phone number with country code")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Phone),singleLine=true)
+      OutlinedTextField(phone,{phone=it.take(24)},Modifier.fillMaxWidth(),label={Text("Indian mobile number (+91)")},prefix={Text("+91 ")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Phone),singleLine=true)
       OutlinedTextField(email,{email=it.take(254)},Modifier.fillMaxWidth(),label={Text("Email address")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Email),singleLine=true)
-      OutlinedTextField(password,{password=it.take(128)},Modifier.fillMaxWidth(),label={Text("Password (10+ characters)")},visualTransformation=PasswordVisualTransformation(),singleLine=true)
+      OutlinedTextField(password,{password=it.take(128)},Modifier.fillMaxWidth(),label={Text("Password (10+ chars, letters + numbers + symbols)")},visualTransformation=PasswordVisualTransformation(),singleLine=true)
      }else if(mode=="Existing device"){
       OutlinedTextField(user,{user=sanitizeFixerUsername(it)},Modifier.fillMaxWidth(),label={Text("Existing username")},singleLine=true)
       Text("Use this on a device already registered to your account. Then update account details in settings.",color=Muted,fontSize=11.sp)
@@ -198,7 +199,7 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
      Button(onClick={scope.launch{task{
       val data=withContext(Dispatchers.IO){
        when(mode){
-        "Create account"->FixerApi.registerAccount(base,user,phone,email,password)
+        "Create account"->FixerApi.registerAccount(base,user,"+91"+phone.filter{it.isDigit()},email,password)
         "Existing device"->FixerApi.loginDevice(base,user)
         "Forgot Password"->FixerApi.forgotPassword(base,identifier,recovery,newPassword)
         else->FixerApi.loginPassword(base,identifier,password)
@@ -219,9 +220,9 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
        password=""
       }
      }}},enabled=!busy&&isValidFixerBaseUrl(base)&&when(mode){
-      "Create account"->user.length>=3&&phone.length>=8&&email.contains("@")&&password.length>=10
+      "Create account"->user.length>=3&&phone.filter{it.isDigit()}.length==10&&email.contains("@")&&isValidFixerPassword(password)
       "Existing device"->user.length>=3
-      "Forgot Password"->identifier.length>=3&&recovery.length>=12&&newPassword.length>=10
+      "Forgot Password"->identifier.length>=3&&recovery.length>=12&&isValidFixerPassword(newPassword)
       else->identifier.length>=3&&password.isNotBlank()
      },modifier=Modifier.fillMaxWidth()){
       Text(if(busy)"Please wait…" else when(mode){"Create account"->"Create account";"Existing device"->"Continue on this device";"Forgot Password"->"Reset password";else->"Log in"})
@@ -250,15 +251,15 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
     var accountPhone by remember { mutableStateOf("") }
     var accountEmail by remember { mutableStateOf("") }
     var accountPassword by remember { mutableStateOf("") }
-    OutlinedTextField(accountPhone,{accountPhone=it.take(24)},Modifier.fillMaxWidth(),label={Text("Phone number with country code")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Phone),singleLine=true)
+    OutlinedTextField(accountPhone,{accountPhone=it.take(24)},Modifier.fillMaxWidth(),label={Text("Indian mobile number (+91)")},prefix={Text("+91 ")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Phone),singleLine=true)
     OutlinedTextField(accountEmail,{accountEmail=it.take(254)},Modifier.fillMaxWidth(),label={Text("Email address")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Email),singleLine=true)
     OutlinedTextField(accountPassword,{accountPassword=it.take(128)},Modifier.fillMaxWidth(),label={Text("Set password (10+ characters)")},visualTransformation=PasswordVisualTransformation(),singleLine=true)
     Button(onClick={scope.launch{task{
      val current=session!!
-     withContext(Dispatchers.IO){FixerApi.updateAccount(current.baseUrl,current.token,accountPhone,accountEmail,accountPassword)}
+     withContext(Dispatchers.IO){FixerApi.updateAccount(current.baseUrl,current.token,"+91"+accountPhone.filter{it.isDigit()},accountEmail,accountPassword)}
      info="Account details saved securely."
      accountPassword=""
-    }}},enabled=!busy&&accountPhone.length>=8&&accountEmail.contains("@")&&accountPassword.length>=10,modifier=Modifier.fillMaxWidth()){Text("Save account details")}
+    }}},enabled=!busy&&accountPhone.filter{it.isDigit()}.length==10&&accountEmail.contains("@")&&isValidFixerPassword(accountPassword),modifier=Modifier.fillMaxWidth()){Text("Save account details")}
     if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error,fontSize=12.sp)
     if(info.isNotBlank())Text(info,color=Purple,fontSize=12.sp)
     Spacer(Modifier.height(16.dp))
@@ -288,7 +289,7 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
      Row(verticalAlignment = Alignment.CenterVertically) {
       OutlinedTextField(
        value = query,
-       onValueChange = { query = it },
+       onValueChange = { query = it; searchMessage=""; results=emptyList() },
        modifier = Modifier.weight(1f),
        label = { Text("Search username") },
        singleLine = true
@@ -299,6 +300,7 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
          task {
           val term=query.trim().removePrefix("@").trim()
           results=if(term.isBlank()) emptyList() else withContext(Dispatchers.IO){FixerApi.search(session!!.baseUrl,session!!.token,term)}
+          searchMessage=if(term.isBlank()) "" else if(results.isEmpty()) "Account not found" else ""
           selectedPeer=null
          }
         }
