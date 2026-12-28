@@ -579,7 +579,9 @@ def get_public_profile(username: str, me: User = Depends(current_user), db: Sess
     if user.id != me.id and blocked_either_way(db, me.id, user.id):
         raise HTTPException(status_code=404, detail="Account not found")
     return {"profile": _public_profile(user)}
-\n\n@app.get("/users/search")
+
+
+@app.get("/users/search")
 def search_users(q: str = Query(min_length=1, max_length=25), me: User = Depends(current_user), db: Session = Depends(get_db)):
     term = q.strip().removeprefix("@").casefold()
     if not term:
