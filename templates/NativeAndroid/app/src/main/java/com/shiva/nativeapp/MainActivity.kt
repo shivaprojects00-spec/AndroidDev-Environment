@@ -4,6 +4,10 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.core.content.ContextCompat
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -48,13 +52,36 @@ import java.net.URL
 private fun sanitizeFixerUsername(value:String):String=value.filter { it in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_" }.take(24)
 private fun isValidFixerBaseUrl(value:String):Boolean=runCatching{val u=URL(value.trim());u.protocol=="https"||(u.protocol=="http"&&(u.host=="127.0.0.1"||u.host=="localhost"))}.getOrDefault(false)
 private val Purple=Color(0xFF6845E8);private val Page=Color(0xFFF8F8FC);private val Ink=Color(0xFF17172A);private val Muted=Color(0xFF85859A)
-class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);setContent{FixerApp()}}}
+class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);setContent{FixerApp()}}}
 @Composable private fun FixerApp(){
  val ctx= LocalContext.current;val scope= rememberCoroutineScope();val clipboard=LocalClipboardManager.current
  val notificationPermissionLauncher=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){ }
- var session by remember{mutableStateOf(FixerSessionStore.load(ctx))}
+ var session by remember{mutableStateOf(FixerSessionStore.load(ctx))};var sessionUnlocked by remember{mutableStateOf(FixerSessionStore.load(ctx)==null)};var biometricAttempt by remember{mutableIntStateOf(0)}
  var showSplash by remember{mutableStateOf(true)}
  LaunchedEffect(Unit){delay(1200);showSplash=false}
+ LaunchedEffect(session?.token,biometricAttempt){
+  val current=session
+  if(current==null){sessionUnlocked=true}
+  else{
+   sessionUnlocked=false
+   val activity=ctx as? FragmentActivity
+   val authenticators=BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+   if(activity!=null && Build.VERSION.SDK_INT>=30 && BiometricManager.from(ctx).canAuthenticate(authenticators)==BiometricManager.BIOMETRIC_SUCCESS){
+    val prompt=BiometricPrompt(activity,ContextCompat.getMainExecutor(ctx),object:BiometricPrompt.AuthenticationCallback(){
+     override fun onAuthenticationSucceeded(result:BiometricPrompt.AuthenticationResult){sessionUnlocked=true;error=""}
+     override fun onAuthenticationError(code:Int,errString:CharSequence){error="Unlock FIXER to continue: "+errString}
+    })
+    val promptInfo=BiometricPrompt.PromptInfo.Builder().setTitle("Unlock FIXER")
+     .setSubtitle("Use fingerprint or your phone screen lock")
+     .setAllowedAuthenticators(authenticators).build()
+    prompt.authenticate(promptInfo)
+   }else{
+    sessionUnlocked=true
+    info="Biometric/device-lock prompt is unavailable on this Android version or device."
+   }
+  }
+ }
+
  var mode by remember{mutableStateOf("Log in")};var base by remember{mutableStateOf(FixerSessionStore.lastBaseUrl(ctx).ifBlank { "https://fixer-api-opj8.onrender.com" })};var user by remember{mutableStateOf("")};var identifier by remember{mutableStateOf("")};var phone by remember{mutableStateOf("")};var email by remember{mutableStateOf("")};var password by remember{mutableStateOf("")};var newPassword by remember{mutableStateOf("")};var recovery by remember{mutableStateOf("")}
  var busy by remember{mutableStateOf(false)};var error by remember{mutableStateOf("")};var info by remember{mutableStateOf("")};var recoveryKey by remember{mutableStateOf("")}
  var inbox by remember{mutableStateOf(emptyList<FixerConversation>())};var blockedIds by remember{mutableStateOf(emptySet<String>())};var query by remember{mutableStateOf("")};var results by remember{mutableStateOf(emptyList<FixerPeer>())};var active by remember{mutableStateOf<FixerConversation?>(null)};var messages by remember{mutableStateOf(emptyList<FixerMessage>())};var myId by remember{mutableStateOf(session?.userId.orEmpty())};var showSettings by remember{mutableStateOf(false)};val chatThemes=remember{mutableStateMapOf<String,String>()}
@@ -192,6 +219,14 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
      if(info.isNotBlank())Text(info,color=Purple,fontSize=12.sp)
      Text("Account details remain saved. Chat messages expire after 20 days.",color=Muted,fontSize=11.sp,modifier=Modifier.padding(top=12.dp))
     }}
+   }
+   else if(session!=null && !sessionUnlocked){
+    Column(Modifier.fillMaxSize().background(Page).padding(24.dp),verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally){
+     Text("FIXER is locked",fontSize=26.sp,fontWeight=FontWeight.Bold,color=Ink)
+     Text("Unlock with fingerprint or your phone screen lock.",color=Muted)
+     if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)
+     Button(onClick={biometricAttempt++},modifier=Modifier.fillMaxWidth()){Text("Unlock FIXER")}
+    }
    }
    else if (showSettings) {
    Column(Modifier.fillMaxSize().background(Page).padding(20.dp)) {
