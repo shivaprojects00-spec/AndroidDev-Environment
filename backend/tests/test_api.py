@@ -413,3 +413,74 @@ def test_new_conversation_allocator_skips_full_or_unavailable_shards(monkeypatch
                 "accepting_new_conversations": True}
     monkeypatch.setattr(storage_module, "get_shard_storage_stat", fake_stat)
     assert choose_shard_for_new_conversation(probe_id) == ranked[1]
+
+
+def create_password_account(username, phone, email, password="strong-password-123"):
+    private_key = ec.generate_private_key(ec.SECP256R1())
+    challenge_response, _ = signed_device_request(username, "register", private_key)
+    assert challenge_response.status_code == 200, challenge_response.text
+    challenge = challenge_response.json()
+    signature = private_key.sign(challenge["challenge"].encode(), ec.ECDSA(hashes.SHA256()))
+    response = client.post("/auth/register-account", json={
+        "challenge_id": challenge["challenge_id"],
+        "signature": base64.b64encode(signature).decode("ascii"),
+        "phone_number": phone,
+        "email": email,
+        "password": password,
+    })
+    return response, private_key
+
+
+def password_login(identifier, password, private_key=None):
+    private_key = private_key or ec.generate_private_key(ec.SECP256R1())
+    public_key = public_key_text(private_key)
+    challenge_response = client.post("/auth/password-challenge", json={
+        "identifier": identifier, "public_key": public_key,
+    })
+    assert challenge_response.status_code == 200, challenge_response.text
+    challenge = challenge_response.json()
+    signature = private_key.sign(challenge["challenge"].encode(), ec.ECDSA(hashes.SHA256()))
+    return client.post("/auth/password-login", json={
+        "challenge_id": challenge["challenge_id"],
+        "signature": base64.b64encode(signature).decode("ascii"),
+        "password": password,
+    })
+
+
+def test_phone_email_username_password_auth_and_forgot_password():
+    created, original_device = create_password_account(
+        "AccountUser", "+919876543210", "account-user@example.test")
+    assert created.status_code == 201, created.text
+    data = created.json()
+    assert data["recovery_key"].startswith("FIXER-")
+    assert password_login("+919876543210", "strong-password-123", original_device).status_code == 200
+    assert password_login("account-user@example.test", "strong-password-123").status_code == 200
+    assert password_login("accountuser", "wrong-password").status_code == 401
+
+    reset = client.post("/auth/forgot-password", json={
+        "identifier": "AccountUser",
+        "recovery_key": data["recovery_key"],
+        "new_password": "new-password-456",
+    })
+    assert reset.status_code == 200, reset.text
+    rotated_key = reset.json()["recovery_key"]
+    assert rotated_key.startswith("FIXER-")
+    assert password_login("account-user@example.test", "new-password-456").status_code == 200
+    rejected_old_key = client.post("/auth/forgot-password", json={
+        "identifier": "+919876543210",
+        "recovery_key": data["recovery_key"],
+        "new_password": "another-password-789",
+    })
+    assert rejected_old_key.status_code == 401
+
+
+def test_existing_device_account_upgrade_persists_phone_email_and_password():
+    _, headers = register("LegacyUpgrade")
+    upgraded = client.put("/auth/account", headers=headers, json={
+        "phone_number": "+919812345678",
+        "email": "legacy-upgrade@example.test",
+        "password": "upgrade-password-123",
+    })
+    assert upgraded.status_code == 200, upgraded.text
+    assert upgraded.json()["user"]["phone_number"] == "+919812345678"
+    assert password_login("legacy-upgrade@example.test", "upgrade-password-123").status_code == 200
