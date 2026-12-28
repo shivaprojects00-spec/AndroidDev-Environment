@@ -14,6 +14,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -162,7 +164,7 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
     Spacer(Modifier.height(24.dp))
     Card(Modifier.fillMaxWidth(),shape=RoundedCornerShape(26.dp),colors=CardDefaults.cardColors(containerColor=Color.White),elevation=CardDefaults.cardElevation(defaultElevation=3.dp)) { Column(Modifier.padding(18.dp)) {
      Text("Welcome",fontSize=23.sp,fontWeight=FontWeight.Bold,color=Ink)
-     Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
+     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){
       listOf("Log in","Create account","Forgot Password","Existing device").forEach{tab->FilterChip(mode==tab,{mode=tab;error="";info=""},label={Text(tab,fontSize=11.sp)})}
      }
      if(mode=="Create account"){
