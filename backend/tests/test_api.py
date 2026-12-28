@@ -497,3 +497,25 @@ def test_username_search_matches_partial_case_insensitive_and_hides_self():
     own = client.get("/users/search?q=SearchOwner", headers=owner_headers)
     assert own.status_code == 200
     assert own.json()["users"] == []
+
+
+
+def test_same_indian_mobile_number_supports_three_accounts_only():
+    phone = "+919876543210"
+    first, _ = create_password_account("PhoneOwnerOne", phone, "phone-one@example.test")
+    second, _ = create_password_account("PhoneOwnerTwo", phone, "phone-two@example.test")
+    third, _ = create_password_account("PhoneOwnerThree", phone, "phone-three@example.test")
+    assert first.status_code == 201, first.text
+    assert second.status_code == 201, second.text
+    assert third.status_code == 201, third.text
+    fourth, _ = create_password_account("PhoneOwnerFour", phone, "phone-four@example.test")
+    assert fourth.status_code == 409
+    assert "three-account limit" in fourth.json()["detail"]
+
+
+def test_account_password_requires_letters_numbers_and_symbol():
+    response, _ = create_password_account(
+        "WeakPasswordUser", "+919876543211", "weak-password@example.test",
+        password="lettersandnumbers123"
+    )
+    assert response.status_code == 422
