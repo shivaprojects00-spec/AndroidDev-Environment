@@ -11,8 +11,8 @@ fun fixerBuildConfigValue(name: String): String {
 
 android {
     namespace = "com.shiva.nativeapp"
-    compileSdk = 35
-    buildToolsVersion = "35.0.0"
+    compileSdk = 34
+    buildToolsVersion = "34.0.4"
 
     defaultConfig {
         applicationId = "com.shiva.nativeapp"
@@ -38,7 +38,7 @@ dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.09.03"))
     implementation(platform("com.google.firebase:firebase-bom:35.3.0"))
     implementation("com.google.firebase:firebase-messaging")
-    implementation("androidx.core:core:1.16.0")
+    implementation("androidx.core:core:1.13.1")
     implementation("androidx.activity:activity-compose:1.9.2")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
@@ -46,29 +46,6 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("androidx.work:work-runtime-ktx:2.9.1")
     debugImplementation("androidx.compose.ui:ui-tooling")
-}
-
-// Install the FIXER launch logo supplied by the user.
-val prepareFixerLauncherIcon by tasks.registering {
-    val sourceImage = File("/storage/emulated/0/Pictures/file_00000000069c921183a836a16c985ed0.png")
-    val targetImage = file("src/main/res/mipmap-nodpi/ic_launcher.png")
-    val splashImage = file("src/main/res/drawable-nodpi/fixer_logo.png")
-    outputs.files(targetImage, splashImage)
-    doLast {
-        if (sourceImage.exists()) {
-            targetImage.parentFile.mkdirs()
-            splashImage.parentFile.mkdirs()
-            sourceImage.copyTo(targetImage, overwrite = true)
-            sourceImage.copyTo(splashImage, overwrite = true)
-            file("src/main/res/mipmap-nodpi/ic_launcher.webp").delete()
-            println("FIXER launcher and in-app splash logos copied.")
-        } else {
-            println("FIXER supplied logo is not mounted; using checked-in vector fallback for this build.")
-        }
-    }
-}
-tasks.matching { it.name == "preBuild" }.configureEach {
-    dependsOn(prepareFixerLauncherIcon)
 }
 
 // Copy the debug APK to Android Downloads after a successful build.
