@@ -126,6 +126,7 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
   error="";info="";busy=false
   scope.launch(Dispatchers.IO){runCatching{FixerApi.clearPushToken(current.baseUrl,current.token)}}
  }
+ LaunchedEffect(session?.token){val current=session;if(current!=null)runCatching{val p=withContext(Dispatchers.IO){FixerApi.myProfile(current.baseUrl,current.token)};myProfile=p;profileName=p.displayName;profileBio=p.bio;profilePhoto=p.photoData}}
  LaunchedEffect(session?.token){session?.let{s->
   inboxLoaded=false
   if(Build.VERSION.SDK_INT>=33 && ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){
@@ -265,10 +266,33 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
      Button(onClick={biometricAttempt++},modifier=Modifier.fillMaxWidth()){Text("Unlock FIXER")}
     }
    }
+   else if(profileScreen){
+    Column(Modifier.fillMaxSize().background(Page).padding(20.dp)){
+     Row(verticalAlignment=Alignment.CenterVertically){Text("Edit profile",fontSize=25.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));TextButton(onClick={profileScreen=false}){Text("Done")}}
+     Row(Modifier.fillMaxWidth().padding(vertical=18.dp),verticalAlignment=Alignment.CenterVertically){
+      ProfileAvatar(profilePhoto,session!!.username,92);Spacer(Modifier.width(16.dp))
+      Column(Modifier.weight(1f)){Text("Profile photo",fontWeight=FontWeight.SemiBold);Text("Visible to people who view your profile.",fontSize=12.sp,color=Muted)
+       Row{TextButton(onClick={galleryLauncher.launch("image/*")}){Text("Gallery")};TextButton(onClick={if(ContextCompat.checkSelfPermission(ctx,Manifest.permission.CAMERA)==PackageManager.PERMISSION_GRANTED)cameraLauncher.launch(null) else cameraPermissionLauncher.launch(Manifest.permission.CAMERA)}){Text("Camera")}}
+       if(profilePhoto!=null)TextButton(onClick={profilePhoto=null;profilePhotoChanged=true}){Text("Remove photo")}
+      }
+     }
+     OutlinedTextField(profileName,{profileName=it.take(48)},Modifier.fillMaxWidth(),label={Text("Name")},singleLine=true)
+     Spacer(Modifier.height(10.dp))
+     OutlinedTextField(profileBio,{profileBio=it.take(160)},Modifier.fillMaxWidth(),label={Text("Bio")},placeholder={Text("Write a little about yourself")},minLines=3,maxLines=4)
+     Text(profileBio.length.toString()+"/160",Modifier.align(Alignment.End),fontSize=11.sp,color=Muted)
+     Spacer(Modifier.height(14.dp))
+     Button(onClick={scope.launch{task{val current=session!!;val updated=withContext(Dispatchers.IO){FixerApi.updateProfile(current.baseUrl,current.token,profileName,profileBio,if(profilePhotoChanged)profilePhoto else null,"image/jpeg")};myProfile=updated;profileName=updated.displayName;profileBio=updated.bio;profilePhoto=updated.photoData;profilePhotoChanged=false;info="Profile updated.";profileScreen=false}}},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(if(busy)"Saving…" else "Save profile")}
+     Text("Your username is public. Your phone number and email stay private.",fontSize=12.sp,color=Muted,modifier=Modifier.padding(top=12.dp))
+     if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)
+    }
+   }
    else if (showSettings) {
    Column(Modifier.fillMaxSize().background(Page).padding(20.dp)) {
     Row(verticalAlignment=Alignment.CenterVertically) { Text("Settings",fontSize=26.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));TextButton(onClick={showSettings=false}){Text("Done")} }
     Text("@"+session!!.username,color=Muted,fontSize=13.sp)
+    Card(Modifier.fillMaxWidth().clickable{profileScreen=true}.padding(vertical=8.dp),colors=CardDefaults.cardColors(containerColor=Color.White)){
+     Row(Modifier.padding(14.dp),verticalAlignment=Alignment.CenterVertically){ProfileAvatar(myProfile?.photoData,session!!.username,54);Spacer(Modifier.width(12.dp));Column(Modifier.weight(1f)){Text("Edit profile",fontWeight=FontWeight.SemiBold);Text("Profile photo, name and public bio",color=Muted,fontSize=12.sp)};Text("›",color=Muted,fontSize=22.sp)}
+    }
     Spacer(Modifier.height(16.dp))
     Text("Account security",fontWeight=FontWeight.Bold,fontSize=18.sp)
     Text("Existing accounts can add these details without creating a new account.",color=Muted,fontSize=12.sp)
