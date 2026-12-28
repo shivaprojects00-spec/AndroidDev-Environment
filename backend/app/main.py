@@ -14,7 +14,7 @@ from app.database import Base, SessionLocal, engine, get_db
 from app.models import AuthChallenge, Conversation, ConversationMember, DeviceCredential, User, UserBlock, UserReport
 from app.shard_models import Message, MessageReaction
 from app.storage import choose_shard_for_new_conversation, get_shard_storage_stat, new_message_id, shard_id_from_message_id, shard_session, shard_ids
-from app.schemas import AccountChallengeIn, AccountRegisterIn, PasswordLoginIn, ForgotPasswordIn, ConversationCreateIn, DeviceChallengeIn, DeviceProofIn, DeviceRecoverIn, MessageCreateIn, PushTokenIn, MessageEditIn, ReactionIn, ReportIn
+from app.schemas import AccountChallengeIn, AccountRegisterIn, AccountUpdateIn, PasswordLoginIn, ForgotPasswordIn, ConversationCreateIn, DeviceChallengeIn, DeviceProofIn, DeviceRecoverIn, MessageCreateIn, PushTokenIn, MessageEditIn, ReactionIn, ReportIn
 from app.security import create_access_token, decode_access_claims, device_fingerprint, hash_secret, new_recovery_key, validate_device_public_key, verify_device_signature, verify_secret
 from app.push import send_fcm_notification
 from app.cleanup import cleanup_expired_messages
@@ -343,6 +343,26 @@ def forgot_password(payload: ForgotPasswordIn, db: Session = Depends(get_db)):
     db.commit()
     return {"status": "password_reset", "recovery_key": new_key,
         "notice": "Password reset. Old devices were signed out. Save the rotated recovery key in this Forgot Password flow."}
+
+
+
+
+@app.put("/auth/account")
+def update_account(payload: AccountUpdateIn, me: User = Depends(current_user), db: Session = Depends(get_db)):
+    phone = _normalize_phone(payload.phone_number)
+    email = payload.email.strip().casefold()
+    phone_owner = db.scalar(select(User.id).where(User.phone_normalized == phone, User.id != me.id))
+    email_owner = db.scalar(select(User.id).where(User.email_normalized == email, User.id != me.id))
+    if phone_owner or email_owner:
+        raise HTTPException(status_code=409, detail="Phone number or email is already used by another account")
+    me.phone_number = payload.phone_number
+    me.phone_normalized = phone
+    me.email = email
+    me.email_normalized = email
+    me.password_hash = hash_secret(payload.password)
+    db.commit()
+    return {"status": "account_updated", "user": {"id": me.id, "username": me.username,
+        "phone_number": me.phone_number, "email": me.email}}
 
 
 @app.post("/auth/register-device", status_code=201)
