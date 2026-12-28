@@ -18,6 +18,7 @@ from app.schemas import AccountChallengeIn, AccountRegisterIn, AccountUpdateIn, 
 from app.security import create_access_token, decode_access_claims, device_fingerprint, hash_secret, new_recovery_key, validate_device_public_key, verify_device_signature, verify_secret
 from app.push import send_fcm_notification
 from app.cleanup import cleanup_expired_messages
+from app.legacy_migration import migrate_legacy_messages
 
 async def _retention_worker():
     logger = logging.getLogger("fixer.retention")
@@ -60,6 +61,8 @@ async def lifespan(_app: FastAPI):
                 connection.execute(text("ALTER TABLE users ADD COLUMN email_normalized VARCHAR(254)"))
             connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_phone_normalized ON users (phone_normalized)"))
             connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_email_normalized ON users (email_normalized)"))
+    migration_result = migrate_legacy_messages()
+    logging.getLogger("fixer.migrations").info("FIXER legacy chat migration: %s", migration_result)
     retention_task = asyncio.create_task(_retention_worker())
     try:
         yield
