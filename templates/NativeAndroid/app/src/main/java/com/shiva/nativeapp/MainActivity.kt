@@ -59,6 +59,8 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
  var session by remember{mutableStateOf(FixerSessionStore.load(ctx))};var sessionUnlocked by remember{mutableStateOf(FixerSessionStore.load(ctx)==null)};var biometricAttempt by remember{mutableIntStateOf(0)}
  var showSplash by remember{mutableStateOf(true)}
  LaunchedEffect(Unit){delay(1200);showSplash=false}
+ var mode by remember{mutableStateOf("Log in")};var base by remember{mutableStateOf(FixerSessionStore.lastBaseUrl(ctx).ifBlank { "https://fixer-api-opj8.onrender.com" })};var user by remember{mutableStateOf("")};var identifier by remember{mutableStateOf("")};var phone by remember{mutableStateOf("")};var email by remember{mutableStateOf("")};var password by remember{mutableStateOf("")};var newPassword by remember{mutableStateOf("")};var recovery by remember{mutableStateOf("")}
+ var busy by remember{mutableStateOf(false)};var error by remember{mutableStateOf("")};var info by remember{mutableStateOf("")};var recoveryKey by remember{mutableStateOf("")}
  LaunchedEffect(session?.token,biometricAttempt){
   val current=session
   if(current==null){sessionUnlocked=true}
@@ -81,9 +83,6 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
    }
   }
  }
-
- var mode by remember{mutableStateOf("Log in")};var base by remember{mutableStateOf(FixerSessionStore.lastBaseUrl(ctx).ifBlank { "https://fixer-api-opj8.onrender.com" })};var user by remember{mutableStateOf("")};var identifier by remember{mutableStateOf("")};var phone by remember{mutableStateOf("")};var email by remember{mutableStateOf("")};var password by remember{mutableStateOf("")};var newPassword by remember{mutableStateOf("")};var recovery by remember{mutableStateOf("")}
- var busy by remember{mutableStateOf(false)};var error by remember{mutableStateOf("")};var info by remember{mutableStateOf("")};var recoveryKey by remember{mutableStateOf("")}
  var inbox by remember{mutableStateOf(emptyList<FixerConversation>())};var blockedIds by remember{mutableStateOf(emptySet<String>())};var query by remember{mutableStateOf("")};var results by remember{mutableStateOf(emptyList<FixerPeer>())};var active by remember{mutableStateOf<FixerConversation?>(null)};var messages by remember{mutableStateOf(emptyList<FixerMessage>())};var myId by remember{mutableStateOf(session?.userId.orEmpty())};var showSettings by remember{mutableStateOf(false)};val chatThemes=remember{mutableStateMapOf<String,String>()}
  val realtime = remember { FixerRealtime() }
  fun expireSession() {
