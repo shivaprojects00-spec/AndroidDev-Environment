@@ -266,7 +266,7 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
      Card(Modifier.fillMaxWidth().padding(vertical=4.dp),colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(16.dp)) { Row(Modifier.fillMaxWidth().clickable { settingsDialog=item }.padding(16.dp),verticalAlignment=Alignment.CenterVertically) { Text(item,Modifier.weight(1f),fontWeight=FontWeight.Medium);Text("›",color=Muted,fontSize=22.sp) } }
     }
     Spacer(Modifier.weight(1f))
-    OutlinedButton(onClick={ { logoutNow() } },modifier=Modifier.fillMaxWidth()) { Text("Log out") }
+    OutlinedButton(onClick={ logoutNow() },modifier=Modifier.fillMaxWidth()) { Text("Log out") }
    }
   } else if (active == null) {
    Column(Modifier.fillMaxSize().background(Page)) {
