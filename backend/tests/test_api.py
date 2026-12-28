@@ -484,3 +484,16 @@ def test_existing_device_account_upgrade_persists_phone_email_and_password():
     assert upgraded.status_code == 200, upgraded.text
     assert upgraded.json()["user"]["phone_number"] == "+919812345678"
     assert password_login("legacy-upgrade@example.test", "upgrade-password-123").status_code == 200
+
+
+def test_username_search_matches_partial_case_insensitive_and_hides_self():
+    _, owner_headers = register("SearchOwner")
+    register("FindMeAlpha")
+    register("AnotherFindMe")
+    response = client.get("/users/search?q=indme", headers=owner_headers)
+    assert response.status_code == 200, response.text
+    usernames = {row["username"] for row in response.json()["users"]}
+    assert usernames == {"FindMeAlpha", "AnotherFindMe"}
+    own = client.get("/users/search?q=SearchOwner", headers=owner_headers)
+    assert own.status_code == 200
+    assert own.json()["users"] == []
