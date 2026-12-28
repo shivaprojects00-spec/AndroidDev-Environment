@@ -18,8 +18,8 @@ android {
         applicationId = "com.shiva.nativeapp"
         minSdk = 24
         targetSdk = 34
-        versionCode = 5
-        versionName = "1.0"
+        versionCode = 6
+        versionName = "1.0.1"
         buildConfigField("String", "FIXER_FIREBASE_API_KEY", fixerBuildConfigValue("FIXER_FIREBASE_API_KEY"))
         buildConfigField("String", "FIXER_FIREBASE_APP_ID", fixerBuildConfigValue("FIXER_FIREBASE_APP_ID"))
         buildConfigField("String", "FIXER_FIREBASE_PROJECT_ID", fixerBuildConfigValue("FIXER_FIREBASE_PROJECT_ID"))
