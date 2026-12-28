@@ -182,7 +182,7 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
   onDispose { realtime.stop() }
  }
  MaterialTheme(colorScheme=lightColorScheme(primary=Purple,background=Page,surface=Color.White,onBackground=Ink,onSurface=Ink)){
-  if(showSplash){Box(Modifier.fillMaxSize().background(Color.White),contentAlignment=Alignment.Center){Image(painterResource(R.drawable.fixer_logo),"FIXER logo",Modifier.fillMaxWidth().padding(horizontal=18.dp),contentScale=ContentScale.Fit)}}else if(session==null){
+  if(showSplash){Box(Modifier.fillMaxSize().background(Color.White),contentAlignment=Alignment.Center){Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.Center,modifier=Modifier.fillMaxWidth()){Image(painterResource(R.drawable.fixer_logo),"FIXER logo",Modifier.size(104.dp),contentScale=ContentScale.Fit);Spacer(Modifier.width(14.dp));Text("FIXER",fontSize=36.sp,fontWeight=FontWeight.ExtraBold,color=Ink,letterSpacing=2.sp)}}}else if(session==null){
    Column(Modifier.fillMaxSize().background(Page).padding(horizontal=24.dp),verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally){
     Text("FIXER",fontSize=36.sp,fontWeight=FontWeight.ExtraBold,color=Ink)
     Text("A calmer space for meaningful conversations.",color=Muted,fontSize=13.sp)
