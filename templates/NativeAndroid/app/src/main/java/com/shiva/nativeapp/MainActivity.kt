@@ -365,7 +365,7 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
   } else {
    var draft by remember(active?.id) { mutableStateOf("") }
    var showThemePicker by remember(active?.id) { mutableStateOf(false) }
-   val activeTheme = chatThemes[active!!.id] ?: FixerSessionStore.chatTheme(ctx, active!!.id).takeIf{it!="Classic"} ?: FixerSessionStore.defaultChatTheme(ctx)
+   val activeTheme = chatThemes[active!!.id] ?: FixerSessionStore.chatTheme(ctx,active!!.id,FixerSessionStore.defaultChatTheme(ctx))
    val chatBackground = when(activeTheme) { "Love" -> Color(0xFFFFF0F4); "Ocean" -> Color(0xFFEAF4FA); "Forest" -> Color(0xFFEDF5EF); "Midnight" -> Color(0xFFECEEF5); else -> Page }
    val ownBubble = when(activeTheme) { "Love" -> Color(0xFFFFDCE8); "Ocean" -> Color(0xFFD8EAF7); "Forest" -> Color(0xFFDCEBDD); "Midnight" -> Color(0xFFDDE1EF); else -> Color(0xFFEDE7FF) }
    var moreMenuExpanded by remember(active?.id) { mutableStateOf(false) }
