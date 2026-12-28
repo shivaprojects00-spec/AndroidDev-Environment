@@ -33,8 +33,15 @@ jobs:
           packages: ''
       - name: Install required SDK packages
         run: sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
-      - name: Compile debug variant (no APK artifact upload)
+      - name: Build debug APK
         working-directory: templates/NativeAndroid
         run: |
           chmod +x ./gradlew
           ./gradlew --no-daemon --stacktrace -Pandroid.aapt2FromMavenOverride= assembleDebug
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: FIXER-debug-apk
+          path: templates/NativeAndroid/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
