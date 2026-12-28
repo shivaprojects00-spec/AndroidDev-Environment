@@ -85,7 +85,7 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
    }
   }
  }
- var inbox by remember{mutableStateOf(emptyList<FixerConversation>())};var inboxLoaded by remember{mutableStateOf(false)};var blockedIds by remember{mutableStateOf(emptySet<String>())};var query by remember{mutableStateOf("")};var results by remember{mutableStateOf(emptyList<FixerPeer>())};var selectedPeer by remember{mutableStateOf<FixerPeer?>(null)};var active by remember{mutableStateOf<FixerConversation?>(null)};var messages by remember{mutableStateOf(emptyList<FixerMessage>())};var myId by remember{mutableStateOf(session?.userId.orEmpty())};var showSettings by remember{mutableStateOf(false)};val chatThemes=remember{mutableStateMapOf<String,String>()}
+ var inbox by remember{mutableStateOf(emptyList<FixerConversation>())};var inboxLoaded by remember{mutableStateOf(false)};var blockedIds by remember{mutableStateOf(emptySet<String>())};var query by remember{mutableStateOf("")};var results by remember{mutableStateOf(emptyList<FixerPeer>())};var selectedPeer by remember{mutableStateOf<FixerPeer?>(null)};var active by remember{mutableStateOf<FixerConversation?>(null)};var messages by remember{mutableStateOf(emptyList<FixerMessage>())};var myId by remember{mutableStateOf(session?.userId.orEmpty())};var showSettings by remember{mutableStateOf(false)};var settingsDialog by remember{mutableStateOf("")};val chatThemes=remember{mutableStateMapOf<String,String>()}
  val realtime = remember { FixerRealtime() }
  fun expireSession() {
   FixerOutboxScheduler.cancel(ctx)
@@ -263,7 +263,7 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
     if(info.isNotBlank())Text(info,color=Purple,fontSize=12.sp)
     Spacer(Modifier.height(16.dp))
     listOf("Privacy and blocked users","Notifications","Chat appearance","Storage and data","Help and support").forEach { item ->
-     Card(Modifier.fillMaxWidth().padding(vertical=4.dp),colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(16.dp)) { Row(Modifier.fillMaxWidth().clickable { info=item+" settings are not connected yet." }.padding(16.dp),verticalAlignment=Alignment.CenterVertically) { Text(item,Modifier.weight(1f),fontWeight=FontWeight.Medium);Text("›",color=Muted,fontSize=22.sp) } }
+     Card(Modifier.fillMaxWidth().padding(vertical=4.dp),colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(16.dp)) { Row(Modifier.fillMaxWidth().clickable { settingsDialog=item }.padding(16.dp),verticalAlignment=Alignment.CenterVertically) { Text(item,Modifier.weight(1f),fontWeight=FontWeight.Medium);Text("›",color=Muted,fontSize=22.sp) } }
     }
     Spacer(Modifier.weight(1f))
     OutlinedButton(onClick={logoutNow},modifier=Modifier.fillMaxWidth()) { Text("Log out") }
@@ -365,7 +365,7 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
   } else {
    var draft by remember(active?.id) { mutableStateOf("") }
    var showThemePicker by remember(active?.id) { mutableStateOf(false) }
-   val activeTheme = chatThemes[active!!.id] ?: FixerSessionStore.chatTheme(ctx, active!!.id)
+   val activeTheme = chatThemes[active!!.id] ?: FixerSessionStore.chatTheme(ctx, active!!.id).takeIf{it!="Classic"} ?: FixerSessionStore.defaultChatTheme(ctx)
    val chatBackground = when(activeTheme) { "Love" -> Color(0xFFFFF0F4); "Ocean" -> Color(0xFFEAF4FA); "Forest" -> Color(0xFFEDF5EF); "Midnight" -> Color(0xFFECEEF5); else -> Page }
    val ownBubble = when(activeTheme) { "Love" -> Color(0xFFFFDCE8); "Ocean" -> Color(0xFFD8EAF7); "Forest" -> Color(0xFFDCEBDD); "Midnight" -> Color(0xFFDDE1EF); else -> Color(0xFFEDE7FF) }
    var moreMenuExpanded by remember(active?.id) { mutableStateOf(false) }
@@ -700,7 +700,48 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
    }
   }
 
-     if(selectedPeer!=null){
+     if(settingsDialog.isNotBlank()){
+    val section=settingsDialog
+    AlertDialog(
+     onDismissRequest={settingsDialog=""},
+     title={Text(section,fontWeight=FontWeight.Bold)},
+     text={
+      when(section){
+       "Privacy and blocked users" -> Column {
+        Text("Blocked accounts: "+blockedIds.size)
+        if(blockedIds.isEmpty())Text("You have not blocked anyone.")
+        else blockedIds.forEach { Text("Account ID: "+it.take(8)+"…",fontSize=12.sp,color=Muted) }
+        Text("Unblock all removes only your block restrictions.",fontSize=11.sp,color=Muted)
+       }
+       "Notifications" -> Text(if(Build.VERSION.SDK_INT>=33) "FIXER uses Android notifications when permission and Firebase delivery are configured. You can grant notification permission here." else "Android notification permission is managed by your device. Background push also requires Firebase configuration.")
+       "Chat appearance" -> Column {
+        Text("Choose the default theme for new and uncustomized chats.")
+        listOf("Classic","Love","Ocean","Forest","Midnight").forEach { theme ->
+         TextButton(onClick={FixerSessionStore.saveDefaultChatTheme(ctx,theme);chatThemes["default"]=theme;settingsDialog="";info="Default chat theme updated."}) { Text((if(FixerSessionStore.defaultChatTheme(ctx)==theme)"✓ " else "")+theme) }
+        }
+       }
+       "Storage and data" -> Text("Messages and reactions expire after 20 days. Account details and password hashes are retained. Offline outgoing messages are encrypted on this device and expire after the same retention period.")
+       else -> Text("For help with FIXER, contact shivaprojects00@gmail.com. Never share your password or recovery key with anyone.")
+      }
+     },
+     confirmButton={
+      TextButton(onClick={
+       when(section){
+        "Privacy and blocked users" -> {
+         if(blockedIds.isEmpty())settingsDialog="" else scope.launch{task{
+          val current=session!!
+          blockedIds.toList().forEach{id->withContext(Dispatchers.IO){FixerApi.unblockUser(current.baseUrl,current.token,id)}}
+          blockedIds=emptySet();settingsDialog="";info="All blocked accounts were unblocked."
+         }}
+        }
+        "Notifications" -> {if(Build.VERSION.SDK_INT>=33)notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS);settingsDialog=""}
+        else -> settingsDialog=""
+       }
+      }){Text(if(section=="Privacy and blocked users"&&blockedIds.isNotEmpty())"Unblock all" else "Done")}
+     }
+    )
+   }
+   if(selectedPeer!=null){
     val peer=selectedPeer!!
     AlertDialog(
      onDismissRequest={selectedPeer=null},
