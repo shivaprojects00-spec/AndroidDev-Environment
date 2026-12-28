@@ -5,7 +5,7 @@ import android.util.Log
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
-data class FixerPeer(val id:String,val username:String)
+data class FixerProfile(val id:String,val username:String,val displayName:String,val bio:String,val photoData:String?,val photoMime:String?)\ndata class FixerPeer(val id:String,val username:String,val displayName:String="",val bio:String="",val photoData:String?=null,val photoMime:String?=null)
 data class FixerConversation(val id:String,val peer:String,val lastMessage:String,val peerId:String="")
 data class FixerMessage(val id:String,val senderId:String,val body:String,val deleted:Boolean,val deliveredAt:String?,val readAt:String?,val pending:Boolean=false,val failureReason:String?=null)
 class FixerApiException(message:String,val statusCode:Int=0):Exception(message)
@@ -77,7 +77,16 @@ object FixerApi {
  fun recoverDevice(b:String,u:String,key:String)=deviceAuth(b,u,"recover",key)
  fun savePushToken(b:String,t:String,pushToken:String){call(b,"/devices/push-token","PUT",t,JSONObject().put("token",pushToken))}
  fun clearPushToken(b:String,t:String){call(b,"/devices/push-token","DELETE",t)}
- fun search(b:String,t:String,q:String):List<FixerPeer>{val term=q.trim().removePrefix("@").trim();if(term.isBlank())return emptyList();val a=call(b,"/users/search?q="+java.net.URLEncoder.encode(term,"UTF-8"),token=t).optJSONArray("users")?:JSONArray();return (0 until a.length()).map{val x=a.getJSONObject(it);FixerPeer(x.getString("id"),x.getString("username"))}}
+ private fun parseProfile(x:JSONObject)=FixerProfile(x.optString("id"),x.optString("username"),x.optString("display_name"),x.optString("bio"),x.optString("photo_data").takeIf{it.isNotBlank()&&it!="null"},x.optString("photo_mime").takeIf{it.isNotBlank()&&it!="null"})
+ fun myProfile(b:String,t:String)=parseProfile(call(b,"/users/me/profile",token=t).getJSONObject("profile"))
+ fun publicProfile(b:String,t:String,username:String)=parseProfile(call(b,"/users/"+java.net.URLEncoder.encode(username,"UTF-8")+"/profile",token=t).getJSONObject("profile"))
+ fun updateProfile(b:String,t:String,name:String,bio:String,photoData:String?,photoMime:String?):FixerProfile {
+  val body=JSONObject().put("display_name",name).put("bio",bio)
+  if(photoData!=null){body.put("photo_data",photoData).put("photo_mime",photoMime?: "image/jpeg")}
+  return parseProfile(call(b,"/users/me/profile","PUT",t,body).getJSONObject("profile"))
+ }
+ fun removeProfilePhoto(b:String,t:String){call(b,"/users/me/profile/photo","DELETE",t)}
+ fun search(b:String,t:String,q:String):List<FixerPeer>{val term=q.trim().removePrefix("@").trim();if(term.isBlank())return emptyList();val a=call(b,"/users/search?q="+java.net.URLEncoder.encode(term,"UTF-8"),token=t).optJSONArray("users")?:JSONArray();return (0 until a.length()).map{val x=a.getJSONObject(it);FixerPeer(x.getString("id"),x.getString("username"),x.optString("display_name"),x.optString("bio"),x.optString("photo_data").takeIf{v->v.isNotBlank()&&v!="null"},x.optString("photo_mime").takeIf{v->v.isNotBlank()&&v!="null"})}}
  fun openConversation(b:String,t:String,u:String)=call(b,"/conversations","POST",t,JSONObject().put("username",u)).getString("conversation_id")
  fun conversations(b:String,t:String):List<FixerConversation>{val a=call(b,"/conversations",token=t).optJSONArray("conversations")?:JSONArray();return (0 until a.length()).map{val x=a.getJSONObject(it);val p=x.optJSONArray("participants")?:JSONArray();FixerConversation(x.getString("conversation_id"),if(p.length()>0)p.getJSONObject(0).optString("username") else "Conversation",x.optJSONObject("last_message")?.optString("body").orEmpty(),if(p.length()>0)p.getJSONObject(0).optString("id") else "")}}
  fun messages(b:String,t:String,id:String):List<FixerMessage>{val a=call(b,"/conversations/"+id+"/messages",token=t).optJSONArray("messages")?:JSONArray();return (0 until a.length()).map{val x=a.getJSONObject(it);FixerMessage(x.getString("id"),x.getString("sender_user_id"),x.optString("body"),x.optBoolean("deleted"),x.optString("delivered_at").takeIf{it.isNotBlank()},x.optString("read_at").takeIf{it.isNotBlank()})}}
