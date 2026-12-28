@@ -76,6 +76,17 @@ async def lifespan(_app: FastAPI):
             connection.execute(text("DROP INDEX IF EXISTS ix_users_phone_normalized"))
             connection.execute(text("CREATE INDEX IF NOT EXISTS ix_users_phone_normalized ON users (phone_normalized)"))
             connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_email_normalized ON users (email_normalized)"))
+    if "users" in tables:
+        columns = {column["name"] for column in inspector.get_columns("users")}
+        with engine.begin() as connection:
+            if "display_name" not in columns:
+                connection.execute(text("ALTER TABLE users ADD COLUMN display_name VARCHAR(48)"))
+            if "bio" not in columns:
+                connection.execute(text("ALTER TABLE users ADD COLUMN bio VARCHAR(160) NOT NULL DEFAULT ''"))
+            if "profile_photo_data" not in columns:
+                connection.execute(text("ALTER TABLE users ADD COLUMN profile_photo_data TEXT"))
+            if "profile_photo_mime" not in columns:
+                connection.execute(text("ALTER TABLE users ADD COLUMN profile_photo_mime VARCHAR(32)"))
     migration_result = migrate_legacy_messages()
     logging.getLogger("fixer.migrations").warning("FIXER legacy chat migration: %s", migration_result)
     retention_task = asyncio.create_task(_retention_worker())
@@ -522,7 +533,53 @@ def clear_push_token(credentials: HTTPAuthorizationCredentials | None = Depends(
     return {"status": "push_token_cleared"}
 
 
-@app.get("/users/search")
+
+
+def _public_profile(user: User, include_photo: bool = True) -> dict:
+    return {
+        "id": user.id,
+        "username": user.username,
+        "display_name": user.display_name or "",
+        "bio": user.bio or "",
+        "photo_data": user.profile_photo_data if include_photo else None,
+        "photo_mime": user.profile_photo_mime if include_photo else None,
+    }
+
+
+@app.get("/users/me/profile")
+def get_my_profile(me: User = Depends(current_user)):
+    return {"profile": _public_profile(me)}
+
+
+@app.put("/users/me/profile")
+def update_my_profile(payload: ProfileUpdateIn, me: User = Depends(current_user), db: Session = Depends(get_db)):
+    me.display_name = payload.display_name.strip() or None
+    me.bio = payload.bio.strip()
+    if payload.photo_data is not None:
+        me.profile_photo_data = payload.photo_data
+        me.profile_photo_mime = payload.photo_mime or "image/jpeg"
+    db.commit()
+    db.refresh(me)
+    return {"profile": _public_profile(me)}
+
+
+@app.delete("/users/me/profile/photo")
+def remove_my_profile_photo(me: User = Depends(current_user), db: Session = Depends(get_db)):
+    me.profile_photo_data = None
+    me.profile_photo_mime = None
+    db.commit()
+    return {"status": "photo_removed"}
+
+
+@app.get("/users/{username}/profile")
+def get_public_profile(username: str, me: User = Depends(current_user), db: Session = Depends(get_db)):
+    user = db.scalar(select(User).where(User.username_normalized == username.casefold(), User.is_active.is_(True)))
+    if user is None:
+        raise HTTPException(status_code=404, detail="Account not found")
+    if user.id != me.id and blocked_either_way(db, me.id, user.id):
+        raise HTTPException(status_code=404, detail="Account not found")
+    return {"profile": _public_profile(user)}
+\n\n@app.get("/users/search")
 def search_users(q: str = Query(min_length=1, max_length=25), me: User = Depends(current_user), db: Session = Depends(get_db)):
     term = q.strip().removeprefix("@").casefold()
     if not term:
@@ -538,7 +595,7 @@ def search_users(q: str = Query(min_length=1, max_length=25), me: User = Depends
         not row.username_normalized.startswith(term),
         row.username_normalized,
     ))
-    return {"users": [{"id": row.id, "username": row.username} for row in rows[:20]]}
+    return {"users": [{"id": row.id, "username": row.username, "display_name": row.display_name or "", "bio": row.bio or "", "photo_data": row.profile_photo_data, "photo_mime": row.profile_photo_mime} for row in rows[:20]]}
 
 
 @app.post("/conversations", status_code=201)
