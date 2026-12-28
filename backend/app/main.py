@@ -263,8 +263,12 @@ def password_login_challenge(payload: AccountChallengeIn, db: Session = Depends(
     pending_count = db.scalar(select(func.count(AuthChallenge.id)).where(
         AuthChallenge.username_normalized == user.username_normalized,
         AuthChallenge.consumed_at.is_(None), AuthChallenge.expires_at > now)) or 0
-    if pending_count >= 5:
-        raise HTTPException(status_code=429, detail="Too many pending challenges. Wait a moment and try again.")
+    recent_failures = db.scalar(select(func.count(AuthChallenge.id)).where(
+        AuthChallenge.username_normalized == user.username_normalized,
+        AuthChallenge.purpose == "password-login",
+        AuthChallenge.consumed_at > now - timedelta(minutes=15))) or 0
+    if pending_count >= 5 or recent_failures >= 10:
+        raise HTTPException(status_code=429, detail="Too many sign-in attempts. Wait 15 minutes and try again.")
     challenge = AuthChallenge(
         username=user.username, username_normalized=user.username_normalized,
         purpose="password-login", public_key=payload.public_key,
@@ -310,8 +314,12 @@ def password_login(payload: PasswordLoginIn, db: Session = Depends(get_db)):
     challenge = _get_valid_challenge(db, payload.challenge_id, "password-login")
     user = db.scalar(select(User).where(User.username_normalized == challenge.username_normalized))
     if user is None or not user.is_active or not verify_secret(payload.password, user.password_hash):
+        challenge.consumed_at = datetime.now(timezone.utc)
+        db.commit()
         raise HTTPException(status_code=401, detail="Invalid account details")
     if not verify_device_signature(challenge.public_key, _challenge_message(challenge), payload.signature):
+        challenge.consumed_at = datetime.now(timezone.utc)
+        db.commit()
         raise HTTPException(status_code=401, detail="Device proof is invalid")
     fingerprint = device_fingerprint(challenge.public_key)
     device = db.scalar(select(DeviceCredential).where(
