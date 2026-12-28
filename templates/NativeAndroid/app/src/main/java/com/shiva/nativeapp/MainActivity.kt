@@ -107,7 +107,7 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
   val current=session ?: return
   FixerOutboxScheduler.cancel(ctx)
   FixerSessionStore.clear(ctx)
-  session=null;sessionUnlocked=true;inbox=emptyList();inboxLoaded=false;active=null;messages=emptyList();results=emptyList();blockedIds=emptySet();showSettings=false
+  session=null;sessionUnlocked=true;inbox=emptyList();inboxLoaded=false;active=null;messages=emptyList();results=emptyList();selectedPeer=null;settingsDialog="";blockedIds=emptySet();showSettings=false
   error="";info="";busy=false
   scope.launch(Dispatchers.IO){runCatching{FixerApi.clearPushToken(current.baseUrl,current.token)}}
  }
