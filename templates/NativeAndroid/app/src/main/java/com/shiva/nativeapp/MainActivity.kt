@@ -54,7 +54,7 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
  LaunchedEffect(Unit){delay(1200);showSplash=false}
  var mode by remember{mutableStateOf("Continue")};var base by remember{mutableStateOf(FixerSessionStore.lastBaseUrl(ctx).ifBlank { "https://fixer-api-opj8.onrender.com" })};var user by remember{mutableStateOf("")};var recovery by remember{mutableStateOf("")}
  var busy by remember{mutableStateOf(false)};var error by remember{mutableStateOf("")};var info by remember{mutableStateOf("")};var recoveryKey by remember{mutableStateOf("")}
- var inbox by remember{mutableStateOf(emptyList<FixerConversation>())};var blockedIds by remember{mutableStateOf(emptySet<String>())};var query by remember{mutableStateOf("")};var results by remember{mutableStateOf(emptyList<FixerPeer>())};var active by remember{mutableStateOf<FixerConversation?>(null)};var messages by remember{mutableStateOf(emptyList<FixerMessage>())};var myId by remember{mutableStateOf(session?.userId.orEmpty())}
+ var inbox by remember{mutableStateOf(emptyList<FixerConversation>())};var blockedIds by remember{mutableStateOf(emptySet<String>())};var query by remember{mutableStateOf("")};var results by remember{mutableStateOf(emptyList<FixerPeer>())};var active by remember{mutableStateOf<FixerConversation?>(null)};var messages by remember{mutableStateOf(emptyList<FixerMessage>())};var myId by remember{mutableStateOf(session?.userId.orEmpty())};var showSettings by remember{mutableStateOf(false)};val chatThemes=remember{mutableStateMapOf<String,String>()}
  val realtime = remember { FixerRealtime() }
  fun expireSession() {
   FixerOutboxScheduler.cancel(ctx)
@@ -127,18 +127,21 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
  }
  MaterialTheme(colorScheme=lightColorScheme(primary=Purple,background=Page,surface=Color.White,onBackground=Ink,onSurface=Ink)){
   if(showSplash){Box(Modifier.fillMaxSize().background(Color.White),contentAlignment=Alignment.Center){Image(painterResource(R.drawable.fixer_logo),"FIXER logo",Modifier.fillMaxWidth().padding(horizontal=18.dp),contentScale=ContentScale.Fit)}}else if(session==null){
-   Column(Modifier.fillMaxSize().background(Page).padding(22.dp),verticalArrangement=Arrangement.Center){
-    Text("FIXER",fontSize=32.sp,fontWeight=FontWeight.ExtraBold,color=Ink);Text("Some conversations deserve another chance.",color=Muted,fontSize=12.sp)
-    Spacer(Modifier.height(24.dp))
+   Column(Modifier.fillMaxSize().background(Page).padding(horizontal=24.dp),verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally){
+    Text("FIXER",fontSize=36.sp,fontWeight=FontWeight.ExtraBold,color=Ink);Text("A calmer space for meaningful conversations.",color=Muted,fontSize=13.sp)
+    Spacer(Modifier.height(28.dp))
+    Card(Modifier.fillMaxWidth(),shape=RoundedCornerShape(26.dp),colors=CardDefaults.cardColors(containerColor=Color.White),elevation=CardDefaults.cardElevation(defaultElevation=3.dp)) { Column(Modifier.padding(20.dp)) {
+    Text("Welcome",fontSize=23.sp,fontWeight=FontWeight.Bold,color=Ink);Text("Continue with your unique username",color=Muted,fontSize=13.sp)
+    Spacer(Modifier.height(18.dp))
     Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){
-     listOf("Continue","Create username","Recover").forEach{FilterChip(mode==it,{mode=it},label={Text(it)})}
+     listOf("Continue","Create username","Recover").forEach{FilterChip(mode==it,{mode=it},label={Text(when(it){"Continue"->"Log in";"Create username"->"Create";else->"Recover"})})}
     }
-    OutlinedTextField(base,{base=it},Modifier.fillMaxWidth(),label={Text("FIXER API URL (HTTPS, or localhost for Termux testing)")},singleLine=true)
-    OutlinedTextField(user,{user=sanitizeFixerUsername(it)},Modifier.fillMaxWidth(),label={Text("Unique username")},singleLine=true)
+    OutlinedTextField(user,{user=sanitizeFixerUsername(it)},Modifier.fillMaxWidth(),label={Text("Username")},placeholder={Text("your_username")},singleLine=true)
     if(mode=="Recover"){
      OutlinedTextField(recovery,{recovery=it.take(128)},Modifier.fillMaxWidth(),label={Text("One-time recovery key")},singleLine=true)
     }
-    Spacer(Modifier.height(12.dp))
+    if(mode=="Recover") Text("Use the recovery key saved when you created your account.",color=Muted,fontSize=12.sp)
+    Spacer(Modifier.height(16.dp))
     Button(onClick={scope.launch{task{
      val data=withContext(Dispatchers.IO){
       when(mode){
@@ -158,7 +161,19 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
     }
     if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)
     if(info.isNotBlank())Text(info,color=Purple)
-    Text("No password, phone, email or Google login. Your device is secured silently. Save the one-time recovery key.",color=Muted,fontSize=11.sp)
+    Text("No password or social sign-in. Your device is secured privately.",color=Muted,fontSize=11.sp,modifier=Modifier.padding(top=14.dp))
+    } }
+   }
+  } else if (showSettings) {
+   Column(Modifier.fillMaxSize().background(Page).padding(20.dp)) {
+    Row(verticalAlignment=Alignment.CenterVertically) { Text("Settings",fontSize=26.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));TextButton(onClick={showSettings=false}){Text("Done")} }
+    Text("@"+session!!.username,color=Muted,fontSize=13.sp)
+    Spacer(Modifier.height(16.dp))
+    listOf("Account and recovery","Privacy and blocked users","Notifications","Chat appearance","Storage and data","Help and support").forEach { item ->
+     Card(Modifier.fillMaxWidth().padding(vertical=4.dp),colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(16.dp)) { Row(Modifier.fillMaxWidth().clickable { info=item+" settings will be available here." }.padding(16.dp),verticalAlignment=Alignment.CenterVertically) { Text(item,Modifier.weight(1f),fontWeight=FontWeight.Medium);Text("›",color=Muted,fontSize=22.sp) } }
+    }
+    Spacer(Modifier.weight(1f))
+    OutlinedButton(onClick={scope.launch{task{val current=session!!;withContext(Dispatchers.IO){FixerApi.clearPushToken(current.baseUrl,current.token)};FixerOutboxScheduler.cancel(ctx);FixerSessionStore.clear(ctx);session=null;inbox=emptyList();showSettings=false}},modifier=Modifier.fillMaxWidth()) { Text("Log out") }
    }
   } else if (active == null) {
    Column(Modifier.fillMaxSize().background(Page)) {
@@ -171,6 +186,7 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
       Text("@"+session!!.username, color = Muted, fontSize = 12.sp)
      }
      TextButton(onClick = { scope.launch { task { refreshInbox(session!!) } } }) { Text("Refresh") }
+     TextButton(onClick = { showSettings=true }) { Text("Settings") }
      TextButton(onClick = {
       scope.launch {
        task {
@@ -279,6 +295,10 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
    }
   } else {
    var draft by remember(active?.id) { mutableStateOf("") }
+   var showThemePicker by remember(active?.id) { mutableStateOf(false) }
+   val activeTheme = chatThemes[active!!.id] ?: "Classic"
+   val chatBackground = when(activeTheme) { "Love" -> Color(0xFFFFF0F4); "Ocean" -> Color(0xFFEAF4FA); "Forest" -> Color(0xFFEDF5EF); "Midnight" -> Color(0xFFECEEF5); else -> Page }
+   val ownBubble = when(activeTheme) { "Love" -> Color(0xFFFFDCE8); "Ocean" -> Color(0xFFD8EAF7); "Forest" -> Color(0xFFDCEBDD); "Midnight" -> Color(0xFFDDE1EF); else -> Color(0xFFEDE7FF) }
    var moreMenuExpanded by remember(active?.id) { mutableStateOf(false) }
    var showReportDialog by remember(active?.id) { mutableStateOf(false) }
    var showBlockConfirm by remember(active?.id) { mutableStateOf(false) }
@@ -291,7 +311,7 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
    LaunchedEffect(messages.size) {
     if (messages.isNotEmpty()) messageListState.animateScrollToItem(messages.lastIndex)
    }
-   Column(Modifier.fillMaxSize().background(Page)) {
+   Column(Modifier.fillMaxSize().background(chatBackground)) {
     Row(
      Modifier.fillMaxWidth().background(Color.White).padding(10.dp),
      verticalAlignment = Alignment.CenterVertically
@@ -301,7 +321,8 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
       messages = emptyList()
       scope.launch { task { refreshInbox(session!!) } }
      }) { Text("Back") }
-     Text(active!!.peer, Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+     Column(Modifier.weight(1f)) { Text(active!!.peer, fontSize = 17.sp, fontWeight = FontWeight.Bold);Text("Private conversation",fontSize=11.sp,color=Muted) }
+     TextButton(onClick = { showThemePicker=true }) { Text("Theme") }
      TextButton(onClick = { scope.launch { task { refreshMessages(session!!, active!!) } } }) { Text("Refresh") }
      Box {
       TextButton(onClick = { moreMenuExpanded = true }) { Text("More") }
@@ -346,7 +367,7 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
        horizontalArrangement = if (message.senderId == myId) Arrangement.End else Arrangement.Start
       ) {
        Surface(
-        color = if (message.senderId == myId) Color(0xFFEDE7FF) else Color.White,
+        color = if (message.senderId == myId) ownBubble else Color.White,
         shape = RoundedCornerShape(16.dp),
         modifier = Modifier.padding(vertical = 4.dp).widthIn(max = 300.dp)
        ) {
@@ -423,6 +444,10 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
        }
       }
      }
+    }
+
+    if (showThemePicker) {
+     AlertDialog(onDismissRequest={showThemePicker=false},title={Text("Chat theme")},text={Column { listOf("Classic","Love","Ocean","Forest","Midnight").forEach { theme -> Row(Modifier.fillMaxWidth().clickable { chatThemes[active!!.id]=theme;showThemePicker=false }.padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically) { Text(theme,Modifier.weight(1f),fontWeight=if(activeTheme==theme)FontWeight.Bold else FontWeight.Normal);if(activeTheme==theme)Text("Selected",color=Purple,fontSize=12.sp) } } }},confirmButton={TextButton(onClick={showThemePicker=false}){Text("Close")}})
     }
 
     if (editingMessageId != null) {
