@@ -59,7 +59,9 @@ async def lifespan(_app: FastAPI):
                 connection.execute(text("ALTER TABLE users ADD COLUMN email VARCHAR(254)"))
             if "email_normalized" not in columns:
                 connection.execute(text("ALTER TABLE users ADD COLUMN email_normalized VARCHAR(254)"))
-            connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_phone_normalized ON users (phone_normalized)"))
+            # Phone numbers may own up to three accounts; keep a non-unique lookup index.
+            connection.execute(text("DROP INDEX IF EXISTS ix_users_phone_normalized"))
+            connection.execute(text("CREATE INDEX IF NOT EXISTS ix_users_phone_normalized ON users (phone_normalized)"))
             connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_email_normalized ON users (email_normalized)"))
     migration_result = migrate_legacy_messages()
     logging.getLogger("fixer.migrations").warning("FIXER legacy chat migration: %s", migration_result)
@@ -250,6 +252,8 @@ def _find_account(db: Session, identifier: str) -> User | None:
     if "@" in value:
         return db.scalar(select(User).where(User.email_normalized == value.casefold()))
     phone = _normalize_phone(value)
+    if len(phone) == 10 and phone.isdigit():
+        phone = "+91" + phone
     user = db.scalar(select(User).where(User.phone_normalized == phone)) if len(phone.lstrip("+")) >= 8 else None
     return user or db.scalar(select(User).where(User.username_normalized == value.casefold()))
 
@@ -287,9 +291,12 @@ def register_account(payload: AccountRegisterIn, db: Session = Depends(get_db)):
     if not verify_device_signature(challenge.public_key, _challenge_message(challenge), payload.signature):
         raise HTTPException(status_code=401, detail="Device proof is invalid")
     phone = _normalize_phone(payload.phone_number)
+    if len(phone) == 10 and phone.isdigit():
+        phone = "+91" + phone
     email = payload.email.strip().casefold()
-    if db.scalar(select(User.id).where(User.phone_normalized == phone)):
-        raise HTTPException(status_code=409, detail="Phone number is already registered")
+    phone_accounts = db.scalar(select(func.count(User.id)).where(User.phone_normalized == phone)) or 0
+    if phone_accounts >= 3:
+        raise HTTPException(status_code=409, detail="This mobile number has reached the three-account limit")
     if db.scalar(select(User.id).where(User.email_normalized == email)):
         raise HTTPException(status_code=409, detail="Email is already registered")
     recovery_key = new_recovery_key()
@@ -362,10 +369,10 @@ def forgot_password(payload: ForgotPasswordIn, db: Session = Depends(get_db)):
 def update_account(payload: AccountUpdateIn, me: User = Depends(current_user), db: Session = Depends(get_db)):
     phone = _normalize_phone(payload.phone_number)
     email = payload.email.strip().casefold()
-    phone_owner = db.scalar(select(User.id).where(User.phone_normalized == phone, User.id != me.id))
+    phone_accounts = db.scalar(select(func.count(User.id)).where(User.phone_normalized == phone, User.id != me.id)) or 0
     email_owner = db.scalar(select(User.id).where(User.email_normalized == email, User.id != me.id))
-    if phone_owner or email_owner:
-        raise HTTPException(status_code=409, detail="Phone number or email is already used by another account")
+    if phone_accounts >= 3 or email_owner:
+        raise HTTPException(status_code=409, detail="Mobile number has reached its three-account limit or email is already in use")
     me.phone_number = payload.phone_number
     me.phone_normalized = phone
     me.email = email
