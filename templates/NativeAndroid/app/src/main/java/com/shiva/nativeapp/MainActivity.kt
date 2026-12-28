@@ -97,7 +97,7 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
    }
   }
  }
- var inbox by remember{mutableStateOf(emptyList<FixerConversation>())};var inboxLoaded by remember{mutableStateOf(false)};var archivedMode by remember{mutableStateOf(false)};var blockedIds by remember{mutableStateOf(emptySet<String>())};var query by remember{mutableStateOf("")};var searchMessage by remember{mutableStateOf("")};var results by remember{mutableStateOf(emptyList<FixerPeer>())};var selectedPeer by remember{mutableStateOf<FixerPeer?>(null)};var active by remember{mutableStateOf<FixerConversation?>(null)};var messages by remember{mutableStateOf(emptyList<FixerMessage>())};var myId by remember{mutableStateOf(session?.userId.orEmpty())};var showSettings by remember{mutableStateOf(false)};var profileScreen by remember{mutableStateOf(false)};var publicProfile by remember{mutableStateOf<FixerProfile?>(null)};var myProfile by remember{mutableStateOf<FixerProfile?>(null)};var profileName by remember{mutableStateOf("")};var profileBio by remember{mutableStateOf("")};var profilePhoto by remember{mutableStateOf<String?>(null)};var profilePhotoChanged by remember{mutableStateOf(false)};var showAccountSwitcher by remember{mutableStateOf(false)};var settingsDialog by remember{mutableStateOf("")};var currentPasswordInput by remember{mutableStateOf("")};var newPasswordInput by remember{mutableStateOf("")};var privacySettings by remember{mutableStateOf(FixerPrivacySettings())};val chatThemes=remember{mutableStateMapOf<String,String>()}
+ var inbox by remember{mutableStateOf(emptyList<FixerConversation>())};var inboxLoaded by remember{mutableStateOf(false)};var archivedMode by remember{mutableStateOf(false)};var blockedIds by remember{mutableStateOf(emptySet<String>())};var blockedNames by remember{mutableStateOf(emptyMap<String,String>())};var query by remember{mutableStateOf("")};var searchMessage by remember{mutableStateOf("")};var results by remember{mutableStateOf(emptyList<FixerPeer>())};var selectedPeer by remember{mutableStateOf<FixerPeer?>(null)};var active by remember{mutableStateOf<FixerConversation?>(null)};var messages by remember{mutableStateOf(emptyList<FixerMessage>())};var myId by remember{mutableStateOf(session?.userId.orEmpty())};var showSettings by remember{mutableStateOf(false)};var profileScreen by remember{mutableStateOf(false)};var publicProfile by remember{mutableStateOf<FixerProfile?>(null)};var myProfile by remember{mutableStateOf<FixerProfile?>(null)};var profileName by remember{mutableStateOf("")};var profileBio by remember{mutableStateOf("")};var profilePhoto by remember{mutableStateOf<String?>(null)};var profilePhotoChanged by remember{mutableStateOf(false)};var showAccountSwitcher by remember{mutableStateOf(false)};var settingsDialog by remember{mutableStateOf("")};var currentPasswordInput by remember{mutableStateOf("")};var newPasswordInput by remember{mutableStateOf("")};var privacySettings by remember{mutableStateOf(FixerPrivacySettings())};val chatThemes=remember{mutableStateMapOf<String,String>()}
  val cameraLauncher=rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()){bitmap->if(bitmap!=null){profilePhoto=bitmapToProfileData(bitmap);profilePhotoChanged=true}}
  val cameraPermissionLauncher=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){granted->if(granted)cameraLauncher.launch(null) else error="Camera permission is needed to take a profile photo."}
  val galleryLauncher=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){uri->if(uri!=null)runCatching{ctx.contentResolver.openInputStream(uri)?.use{BitmapFactory.decodeStream(it)}?.let{bitmap->profilePhoto=bitmapToProfileData(bitmap);profilePhotoChanged=true}}.onFailure{error="Could not read selected photo."}}
@@ -123,7 +123,7 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
   val current=session ?: return
   FixerOutboxScheduler.cancel(ctx)
   FixerSessionStore.clear(ctx)
-  session=null;sessionUnlocked=true;inbox=emptyList();inboxLoaded=false;archivedMode=false;active=null;messages=emptyList();results=emptyList();selectedPeer=null;settingsDialog="";blockedIds=emptySet();showSettings=false
+  session=null;sessionUnlocked=true;inbox=emptyList();inboxLoaded=false;archivedMode=false;active=null;messages=emptyList();results=emptyList();selectedPeer=null;settingsDialog="";blockedIds=emptySet();blockedNames=emptyMap();showSettings=false
   error="";info="";busy=false
   scope.launch(Dispatchers.IO){runCatching{FixerApi.clearPushToken(current.baseUrl,current.token)}}
  }
@@ -135,7 +135,7 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
   }
   scope.launch(Dispatchers.IO){runCatching{FixerPushNotifications.syncToken(ctx,s)}}
-  runCatching{refreshInbox(s);blockedIds=withContext(Dispatchers.IO){FixerApi.blockedUsers(s.baseUrl,s.token)}}.onFailure{inboxLoaded=true;if(it is FixerApiException && it.statusCode==401)expireSession() else error=it.message?:"Unable to load inbox"}
+  runCatching{refreshInbox(s);blockedNames=withContext(Dispatchers.IO){FixerApi.blockedUserDetails(s.baseUrl,s.token)};blockedIds=blockedNames.keys}.onFailure{inboxLoaded=true;if(it is FixerApiException && it.statusCode==401)expireSession() else error=it.message?:"Unable to load inbox"}
  }}
  LaunchedEffect(session?.token, active?.id) {
   val currentSession=session
@@ -762,8 +762,21 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
        "Blocked accounts" -> Column {
         Text("Blocked accounts: "+blockedIds.size)
         if(blockedIds.isEmpty())Text("You have not blocked anyone.")
-        else blockedIds.forEach { Text("Account ID: "+it.take(8)+"…",fontSize=12.sp,color=Muted) }
-        Text("Unblock all removes only your block restrictions.",fontSize=11.sp,color=Muted)
+        else blockedIds.forEach { id ->
+         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+          Text("@"+(blockedNames[id] ?: "Unknown account"),Modifier.weight(1f),fontSize=13.sp)
+          TextButton(enabled=!busy,onClick={
+           scope.launch{task{
+            val current=session!!
+            withContext(Dispatchers.IO){FixerApi.unblockUser(current.baseUrl,current.token,id)}
+            blockedIds=blockedIds-id
+            blockedNames=blockedNames-id
+            info="Account unblocked."
+           }}
+          }){Text("Unblock")}
+         }
+        }
+        Text("Unblock only the accounts you choose.",fontSize=11.sp,color=Muted)
        }
        "Account recovery" -> Text("Your recovery key is shown only after account creation or a successful password reset. Keep it somewhere safe. If you lose access, use Forgot Password on the sign-in screen with your recovery key. FIXER does not display your existing recovery key in your profile.")
        "Notifications" -> Text(if(Build.VERSION.SDK_INT>=33) "FIXER uses Android notifications when permission and Firebase delivery are configured. You can grant notification permission here." else "Android notification permission is managed by your device. Background push also requires Firebase configuration.")
@@ -793,6 +806,7 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
          if(blockedIds.isEmpty())settingsDialog="" else scope.launch{task{
           val current=session!!
           blockedIds.toList().forEach{id->withContext(Dispatchers.IO){FixerApi.unblockUser(current.baseUrl,current.token,id)}}
+          blockedNames=emptyMap()
           blockedIds=emptySet();settingsDialog="";info="All blocked accounts were unblocked."
          }}
         }
