@@ -53,6 +53,7 @@ import java.util.UUID
 import java.net.URL
 private fun sanitizeFixerUsername(value:String):String=value.filter { it in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_" }.take(24)
 private fun isValidFixerPassword(value:String):Boolean=value.length>=10 && value.any{it.isLetter()} && value.any{it.isDigit()} && value.any{!it.isLetterOrDigit()}
+private fun indianMobileDigits(value:String):String{val digits=value.filter{it.isDigit()};return (if(digits.length==12&&digits.startsWith("91"))digits.drop(2) else digits).take(10)}
 private fun isValidFixerBaseUrl(value:String):Boolean=runCatching{val u=URL(value.trim());u.protocol=="https"||(u.protocol=="http"&&(u.host=="127.0.0.1"||u.host=="localhost"))}.getOrDefault(false)
 private val Purple=Color(0xFF6845E8);private val Page=Color(0xFFF8F8FC);private val Ink=Color(0xFF17172A);private val Muted=Color(0xFF85859A)
 class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);setContent{FixerApp()}}}
@@ -189,7 +190,7 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
      }
      if(mode=="Create account"){
       OutlinedTextField(user,{user=sanitizeFixerUsername(it)},Modifier.fillMaxWidth(),label={Text("Unique username")},singleLine=true)
-      OutlinedTextField(phone,{phone=it.take(24)},Modifier.fillMaxWidth(),label={Text("Indian mobile number (+91)")},prefix={Text("+91 ")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Phone),singleLine=true)
+      OutlinedTextField(phone,{phone=indianMobileDigits(it)},Modifier.fillMaxWidth(),label={Text("Indian mobile number (+91)")},prefix={Text("+91 ")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Phone),singleLine=true)
       OutlinedTextField(email,{email=it.take(254)},Modifier.fillMaxWidth(),label={Text("Email address")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Email),singleLine=true)
       OutlinedTextField(password,{password=it.take(128)},Modifier.fillMaxWidth(),label={Text("Password (10+ chars, letters + numbers + symbols)")},visualTransformation=PasswordVisualTransformation(),singleLine=true)
      }else if(mode=="Existing device"){
@@ -209,7 +210,7 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
      Button(onClick={scope.launch{task{
       val data=withContext(Dispatchers.IO){
        when(mode){
-        "Create account"->FixerApi.registerAccount(base,user,"+91"+phone.filter{it.isDigit()},email,password)
+        "Create account"->FixerApi.registerAccount(base,user,"+91"+indianMobileDigits(phone),email,password)
         "Existing device"->FixerApi.loginDevice(base,user)
         "Forgot Password"->FixerApi.forgotPassword(base,identifier,recovery,newPassword)
         else->FixerApi.loginPassword(base,identifier,password)
@@ -230,7 +231,7 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
        password=""
       }
      }}},enabled=!busy&&isValidFixerBaseUrl(base)&&when(mode){
-      "Create account"->user.length>=3&&phone.filter{it.isDigit()}.length==10&&email.contains("@")&&isValidFixerPassword(password)
+      "Create account"->user.length>=3&&indianMobileDigits(phone).length==10&&email.contains("@")&&isValidFixerPassword(password)
       "Existing device"->user.length>=3
       "Forgot Password"->identifier.length>=3&&recovery.length>=12&&isValidFixerPassword(newPassword)
       else->identifier.length>=3&&password.isNotBlank()
@@ -261,15 +262,15 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
     var accountPhone by remember { mutableStateOf("") }
     var accountEmail by remember { mutableStateOf("") }
     var accountPassword by remember { mutableStateOf("") }
-    OutlinedTextField(accountPhone,{accountPhone=it.take(24)},Modifier.fillMaxWidth(),label={Text("Indian mobile number (+91)")},prefix={Text("+91 ")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Phone),singleLine=true)
+    OutlinedTextField(accountPhone,{accountPhone=indianMobileDigits(it)},Modifier.fillMaxWidth(),label={Text("Indian mobile number (+91)")},prefix={Text("+91 ")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Phone),singleLine=true)
     OutlinedTextField(accountEmail,{accountEmail=it.take(254)},Modifier.fillMaxWidth(),label={Text("Email address")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Email),singleLine=true)
     OutlinedTextField(accountPassword,{accountPassword=it.take(128)},Modifier.fillMaxWidth(),label={Text("Set password (10+ characters)")},visualTransformation=PasswordVisualTransformation(),singleLine=true)
     Button(onClick={scope.launch{task{
      val current=session!!
-     withContext(Dispatchers.IO){FixerApi.updateAccount(current.baseUrl,current.token,"+91"+accountPhone.filter{it.isDigit()},accountEmail,accountPassword)}
+     withContext(Dispatchers.IO){FixerApi.updateAccount(current.baseUrl,current.token,"+91"+indianMobileDigits(accountPhone),accountEmail,accountPassword)}
      info="Account details saved securely."
      accountPassword=""
-    }}},enabled=!busy&&accountPhone.filter{it.isDigit()}.length==10&&accountEmail.contains("@")&&isValidFixerPassword(accountPassword),modifier=Modifier.fillMaxWidth()){Text("Save account details")}
+    }}},enabled=!busy&&indianMobileDigits(accountPhone).length==10&&accountEmail.contains("@")&&isValidFixerPassword(accountPassword),modifier=Modifier.fillMaxWidth()){Text("Save account details")}
     if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error,fontSize=12.sp)
     if(info.isNotBlank())Text(info,color=Purple,fontSize=12.sp)
     Spacer(Modifier.height(16.dp))
