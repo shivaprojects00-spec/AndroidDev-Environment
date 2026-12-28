@@ -362,6 +362,35 @@ def test_messages_are_stored_with_twenty_day_expiry_and_cleanup_removes_expired_
 
 
 
+
+def test_retention_cleanup_preserves_conversation_when_owning_shard_is_unavailable(monkeypatch):
+    _, owner = register("RetentionShardOwner")
+    register("RetentionShardPeer")
+    created = client.post(
+        "/conversations", json={"username": "RetentionShardPeer"}, headers=owner
+    )
+    assert created.status_code == 201, created.text
+    conversation_id = created.json()["conversation_id"]
+
+    with SessionLocal() as db:
+        conversation = db.get(Conversation, conversation_id)
+        conversation.created_at = datetime.now(timezone.utc) - timedelta(days=30)
+        shard_id = conversation.storage_shard
+        db.commit()
+
+    import app.cleanup as cleanup_module
+
+    def unavailable_shard(_shard_id):
+        raise RuntimeError("simulated shard outage")
+
+    monkeypatch.setattr(cleanup_module, "shard_session", unavailable_shard)
+    result = cleanup_module.cleanup_expired_messages()
+
+    assert shard_id in result["shards_failed"]
+    with SessionLocal() as db:
+        assert db.get(Conversation, conversation_id) is not None
+
+
 def test_each_message_has_one_shard_copy_and_twenty_day_expiry(monkeypatch):
     _, sender = register("SingleCopySender")
     _, recipient = register("SingleCopyRecipient")
