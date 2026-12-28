@@ -106,3 +106,25 @@ class ForgotPasswordIn(BaseModel):
     identifier: str = Field(min_length=3, max_length=254)
     recovery_key: str = Field(min_length=12, max_length=128)
     new_password: str = Field(min_length=10, max_length=128)
+
+
+class AccountUpdateIn(BaseModel):
+    phone_number: str = Field(min_length=8, max_length=24)
+    email: str = Field(min_length=5, max_length=254)
+    password: str = Field(min_length=10, max_length=128)
+
+    @field_validator("phone_number")
+    @classmethod
+    def valid_update_phone(cls, value: str) -> str:
+        cleaned = "".join(ch for ch in value if ch.isdigit() or ch == "+")
+        if len(cleaned.lstrip("+")) < 8 or cleaned.count("+") > 1 or ("+" in cleaned and not cleaned.startswith("+")):
+            raise ValueError("Enter a valid phone number with country code")
+        return cleaned
+
+    @field_validator("email")
+    @classmethod
+    def normalize_update_email(cls, value: str) -> str:
+        value = value.strip().lower()
+        if "@" not in value or value.startswith("@") or value.endswith("@"):
+            raise ValueError("Enter a valid email address")
+        return value
