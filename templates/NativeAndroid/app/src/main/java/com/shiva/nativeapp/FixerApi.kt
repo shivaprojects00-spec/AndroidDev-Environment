@@ -40,7 +40,26 @@ object FixerApi {
    else->throw FixerApiException("Unknown device authentication mode")
   }
  }
- fun registerDevice(b:String,u:String)=deviceAuth(b,u,"register")
+
+ fun registerAccount(b:String,u:String,phone:String,email:String,password:String):JSONObject {
+  val publicKey=FixerDeviceIdentity.publicKey()
+  val challenge=call(b,"/auth/challenge/register","POST",body=JSONObject().put("username",u).put("public_key",publicKey))
+  val proof=JSONObject().put("challenge_id",challenge.getString("challenge_id"))
+   .put("signature",FixerDeviceIdentity.sign(challenge.getString("challenge")))
+   .put("phone_number",phone).put("email",email).put("password",password)
+  return call(b,"/auth/register-account","POST",body=proof)
+ }
+ fun loginPassword(b:String,identifier:String,password:String):JSONObject {
+  val challenge=call(b,"/auth/password-challenge","POST",body=JSONObject()
+   .put("identifier",identifier).put("public_key",FixerDeviceIdentity.publicKey()))
+  val proof=JSONObject().put("challenge_id",challenge.getString("challenge_id"))
+   .put("signature",FixerDeviceIdentity.sign(challenge.getString("challenge"))).put("password",password)
+  return call(b,"/auth/password-login","POST",body=proof)
+ }
+ fun forgotPassword(b:String,identifier:String,key:String,newPassword:String):JSONObject =
+  call(b,"/auth/forgot-password","POST",body=JSONObject().put("identifier",identifier)
+   .put("recovery_key",key).put("new_password",newPassword))
+\n fun registerDevice(b:String,u:String)=deviceAuth(b,u,"register")
  fun loginDevice(b:String,u:String)=deviceAuth(b,u,"login")
  fun recoverDevice(b:String,u:String,key:String)=deviceAuth(b,u,"recover",key)
  fun savePushToken(b:String,t:String,pushToken:String){call(b,"/devices/push-token","PUT",t,JSONObject().put("token",pushToken))}
