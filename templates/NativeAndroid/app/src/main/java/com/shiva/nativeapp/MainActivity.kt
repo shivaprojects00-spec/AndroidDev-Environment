@@ -222,6 +222,7 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
      Text("Account details remain saved. Chat messages expire after 20 days.",color=Muted,fontSize=11.sp,modifier=Modifier.padding(top=12.dp))
     }}
    }
+   }
    else if(session!=null && !sessionUnlocked){
     Column(Modifier.fillMaxSize().background(Page).padding(24.dp),verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally){
      Text("FIXER is locked",fontSize=26.sp,fontWeight=FontWeight.Bold,color=Ink)
