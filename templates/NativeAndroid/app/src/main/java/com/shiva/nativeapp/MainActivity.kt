@@ -97,7 +97,7 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
    }
   }
  }
- var inbox by remember{mutableStateOf(emptyList<FixerConversation>())};var inboxLoaded by remember{mutableStateOf(false)};var blockedIds by remember{mutableStateOf(emptySet<String>())};var query by remember{mutableStateOf("")};var searchMessage by remember{mutableStateOf("")};var results by remember{mutableStateOf(emptyList<FixerPeer>())};var selectedPeer by remember{mutableStateOf<FixerPeer?>(null)};var active by remember{mutableStateOf<FixerConversation?>(null)};var messages by remember{mutableStateOf(emptyList<FixerMessage>())};var myId by remember{mutableStateOf(session?.userId.orEmpty())};var showSettings by remember{mutableStateOf(false)};var profileScreen by remember{mutableStateOf(false)};var publicProfile by remember{mutableStateOf<FixerProfile?>(null)};var myProfile by remember{mutableStateOf<FixerProfile?>(null)};var profileName by remember{mutableStateOf("")};var profileBio by remember{mutableStateOf("")};var profilePhoto by remember{mutableStateOf<String?>(null)};var profilePhotoChanged by remember{mutableStateOf(false)};var showAccountSwitcher by remember{mutableStateOf(false)};var settingsDialog by remember{mutableStateOf("")};val chatThemes=remember{mutableStateMapOf<String,String>()}
+ var inbox by remember{mutableStateOf(emptyList<FixerConversation>())};var inboxLoaded by remember{mutableStateOf(false)};var blockedIds by remember{mutableStateOf(emptySet<String>())};var query by remember{mutableStateOf("")};var searchMessage by remember{mutableStateOf("")};var results by remember{mutableStateOf(emptyList<FixerPeer>())};var selectedPeer by remember{mutableStateOf<FixerPeer?>(null)};var active by remember{mutableStateOf<FixerConversation?>(null)};var messages by remember{mutableStateOf(emptyList<FixerMessage>())};var myId by remember{mutableStateOf(session?.userId.orEmpty())};var showSettings by remember{mutableStateOf(false)};var profileScreen by remember{mutableStateOf(false)};var publicProfile by remember{mutableStateOf<FixerProfile?>(null)};var myProfile by remember{mutableStateOf<FixerProfile?>(null)};var profileName by remember{mutableStateOf("")};var profileBio by remember{mutableStateOf("")};var profilePhoto by remember{mutableStateOf<String?>(null)};var profilePhotoChanged by remember{mutableStateOf(false)};var showAccountSwitcher by remember{mutableStateOf(false)};var settingsDialog by remember{mutableStateOf("")};var currentPasswordInput by remember{mutableStateOf("")};var newPasswordInput by remember{mutableStateOf("")};val chatThemes=remember{mutableStateMapOf<String,String>()}
  val cameraLauncher=rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()){bitmap->if(bitmap!=null){profilePhoto=bitmapToProfileData(bitmap);profilePhotoChanged=true}}
  val cameraPermissionLauncher=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){granted->if(granted)cameraLauncher.launch(null) else error="Camera permission is needed to take a profile photo."}
  val galleryLauncher=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){uri->if(uri!=null)runCatching{ctx.contentResolver.openInputStream(uri)?.use{BitmapFactory.decodeStream(it)}?.let{bitmap->profilePhoto=bitmapToProfileData(bitmap);profilePhotoChanged=true}}.onFailure{error="Could not read selected photo."}}
@@ -268,7 +268,7 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
    }
    else if(profileScreen){
     Column(Modifier.fillMaxSize().background(Page).padding(20.dp)){
-     Row(verticalAlignment=Alignment.CenterVertically){Text("Edit profile",fontSize=25.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));TextButton(enabled=!busy,onClick={scope.launch{task{val current=session!!;if(profilePhotoChanged&&profilePhoto==null)withContext(Dispatchers.IO){FixerApi.removeProfilePhoto(current.baseUrl,current.token)};val updated=withContext(Dispatchers.IO){FixerApi.updateProfile(current.baseUrl,current.token,profileName,profileBio,if(profilePhotoChanged)profilePhoto else null,"image/jpeg")};myProfile=updated;profileName=updated.displayName;profileBio=updated.bio;profilePhoto=updated.photoData;profilePhotoChanged=false;info="Profile updated.";profileScreen=false}}}){Text(if(busy)"Saving…" else "Done")}}
+     Row(verticalAlignment=Alignment.CenterVertically){Text("Edit profile",fontSize=25.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));TextButton(enabled=!busy,onClick={scope.launch{task{val current=session!!;if(profilePhotoChanged&&profilePhoto==null)withContext(Dispatchers.IO){FixerApi.removeProfilePhoto(current.baseUrl,current.token)};withContext(Dispatchers.IO){FixerApi.updateProfile(current.baseUrl,current.token,profileName,profileBio,if(profilePhotoChanged)profilePhoto else null,"image/jpeg")};val updated=withContext(Dispatchers.IO){FixerApi.myProfile(current.baseUrl,current.token)};if(profilePhotoChanged&&updated.photoData!=profilePhoto)throw FixerApiException("Profile photo could not be verified after saving. Please try again.");myProfile=updated;profileName=updated.displayName;profileBio=updated.bio;profilePhoto=updated.photoData;profilePhotoChanged=false;info="Profile updated.";profileScreen=false}}}){Text(if(busy)"Saving…" else "Done")}}
      Row(Modifier.fillMaxWidth().padding(vertical=18.dp),verticalAlignment=Alignment.CenterVertically){
       ProfileAvatar(profilePhoto,session!!.username,92);Spacer(Modifier.width(16.dp))
       Column(Modifier.weight(1f)){Text("Profile photo",fontWeight=FontWeight.SemiBold);Text("Visible to people who view your profile.",fontSize=12.sp,color=Muted)
@@ -298,7 +298,7 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
     if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error,fontSize=12.sp)
     if(info.isNotBlank())Text(info,color=Purple,fontSize=12.sp)
     Spacer(Modifier.height(16.dp))
-    listOf("Privacy and blocked users","Account recovery","Notifications","Chat appearance","Storage and data","Help and support").forEach { item ->
+    listOf("Privacy and blocked users","Change password","Account recovery","Notifications","Chat appearance","Storage and data","Help and support").forEach { item ->
      Card(Modifier.fillMaxWidth().padding(vertical=4.dp),colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(16.dp)) { Row(Modifier.fillMaxWidth().clickable { settingsDialog=item }.padding(16.dp),verticalAlignment=Alignment.CenterVertically) { Text(item,Modifier.weight(1f),fontWeight=FontWeight.Medium);Text("›",color=Muted,fontSize=22.sp) } }
     }
     Spacer(Modifier.weight(1f))
@@ -739,6 +739,12 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
      title={Text(section,fontWeight=FontWeight.Bold)},
      text={
       when(section){
+       "Change password" -> Column {
+        OutlinedTextField(currentPasswordInput,{currentPasswordInput=it.take(128)},Modifier.fillMaxWidth(),label={Text("Current password")},visualTransformation=PasswordVisualTransformation(),singleLine=true)
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(newPasswordInput,{newPasswordInput=it.take(128)},Modifier.fillMaxWidth(),label={Text("New password (10+ chars, letters, numbers, symbol)")},visualTransformation=PasswordVisualTransformation(),singleLine=true)
+        Text("Your current password is checked before the change is saved.",fontSize=11.sp,color=Muted)
+       }
        "Privacy and blocked users" -> Column {
         Text("Blocked accounts: "+blockedIds.size)
         if(blockedIds.isEmpty())Text("You have not blocked anyone.")
@@ -760,6 +766,14 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
      confirmButton={
       TextButton(onClick={
        when(section){
+        "Change password" -> {
+         scope.launch{task{
+          if(!isValidFixerPassword(newPasswordInput))throw FixerApiException("New password must be at least 10 characters and include letters, numbers and a symbol.")
+          val current=session!!
+          withContext(Dispatchers.IO){FixerApi.changePassword(current.baseUrl,current.token,currentPasswordInput,newPasswordInput)}
+          currentPasswordInput="";newPasswordInput="";settingsDialog="";info="Password changed successfully."
+         }}
+        }
         "Privacy and blocked users" -> {
          if(blockedIds.isEmpty())settingsDialog="" else scope.launch{task{
           val current=session!!
@@ -770,7 +784,7 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
         "Notifications" -> {if(Build.VERSION.SDK_INT>=33)notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS);settingsDialog=""}
         else -> settingsDialog=""
        }
-      }){Text(if(section=="Privacy and blocked users"&&blockedIds.isNotEmpty())"Unblock all" else "Done")}
+      },enabled=section!="Change password"||(currentPasswordInput.isNotBlank()&&newPasswordInput.isNotBlank()&&!busy)){Text(if(section=="Privacy and blocked users"&&blockedIds.isNotEmpty())"Unblock all" else if(section=="Change password")"Update password" else "Done")}
      }
     )
    }

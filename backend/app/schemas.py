@@ -151,6 +151,16 @@ class AccountUpdateIn(BaseModel):
         return value
 
 
+class PasswordChangeIn(BaseModel):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=10, max_length=128)
+
+    @field_validator("new_password")
+    @classmethod
+    def strong_new_password(cls, value: str) -> str:
+        return validate_password_strength(value)
+
+
 class ProfileUpdateIn(BaseModel):
     display_name: str = Field(default="", max_length=48)
     bio: str = Field(default="", max_length=160)

@@ -14,7 +14,7 @@ from app.database import Base, SessionLocal, engine, get_db
 from app.models import AuthChallenge, Conversation, ConversationMember, DeviceCredential, User, UserBlock, UserReport
 from app.shard_models import Message, MessageReaction
 from app.storage import choose_shard_for_new_conversation, get_shard_storage_stat, new_message_id, shard_id_from_message_id, shard_session, shard_ids
-from app.schemas import AccountChallengeIn, AccountRegisterIn, AccountUpdateIn, PasswordLoginIn, ForgotPasswordIn, ConversationCreateIn, DeviceChallengeIn, DeviceProofIn, DeviceRecoverIn, MessageCreateIn, PushTokenIn, MessageEditIn, ReactionIn, ReportIn, ProfileUpdateIn
+from app.schemas import AccountChallengeIn, AccountRegisterIn, AccountUpdateIn, PasswordLoginIn, ForgotPasswordIn, ConversationCreateIn, DeviceChallengeIn, DeviceProofIn, DeviceRecoverIn, MessageCreateIn, PushTokenIn, MessageEditIn, ReactionIn, ReportIn, ProfileUpdateIn, PasswordChangeIn
 from app.security import create_access_token, decode_access_claims, device_fingerprint, hash_secret, new_recovery_key, validate_device_public_key, verify_device_signature, verify_secret
 from app.push import send_fcm_notification
 from app.cleanup import cleanup_expired_messages
@@ -387,6 +387,17 @@ def forgot_password(payload: ForgotPasswordIn, db: Session = Depends(get_db)):
         "notice": "Password reset. Old devices were signed out. Save the rotated recovery key in this Forgot Password flow."}
 
 
+
+
+@app.post("/auth/change-password")
+def change_password(payload: PasswordChangeIn, me: User = Depends(current_user), db: Session = Depends(get_db)):
+    if not verify_secret(payload.current_password, me.password_hash):
+        raise HTTPException(status_code=401, detail="Current password is incorrect")
+    if verify_secret(payload.new_password, me.password_hash):
+        raise HTTPException(status_code=422, detail="Choose a password you have not used before")
+    me.password_hash = hash_secret(payload.new_password)
+    db.commit()
+    return {"status": "password_changed"}
 
 
 @app.put("/auth/account")

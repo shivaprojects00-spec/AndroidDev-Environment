@@ -519,3 +519,46 @@ def test_account_password_requires_letters_numbers_and_symbol():
         password="lettersandnumbers123"
     )
     assert response.status_code == 422
+
+
+
+def test_profile_photo_persists_and_can_be_removed():
+    import base64
+    _, headers = register("ProfilePhotoUser")
+    photo = base64.b64encode(b"small-test-jpeg-bytes").decode("ascii")
+    updated = client.put("/users/me/profile", json={
+        "display_name": "Profile Photo",
+        "bio": "Photo persistence test",
+        "photo_data": photo,
+        "photo_mime": "image/jpeg",
+    }, headers=headers)
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["profile"]["photo_data"] == photo
+    fetched = client.get("/users/me/profile", headers=headers)
+    assert fetched.status_code == 200
+    assert fetched.json()["profile"]["photo_data"] == photo
+    removed = client.delete("/users/me/profile/photo", headers=headers)
+    assert removed.status_code == 200
+    assert client.get("/users/me/profile", headers=headers).json()["profile"]["photo_data"] is None
+
+
+def test_password_change_requires_current_password_and_updates_hash():
+    from app.models import User
+    from app.security import hash_secret, verify_secret
+    from sqlalchemy import select
+    _, headers = register("PasswordChangeUser")
+    with SessionLocal() as db:
+        user = db.scalar(select(User).where(User.username_normalized == "passwordchangeuser"))
+        user.password_hash = hash_secret("OldPass123!")
+        db.commit()
+    wrong = client.post("/auth/change-password", json={
+        "current_password": "WrongPass123!", "new_password": "NewPass456!",
+    }, headers=headers)
+    assert wrong.status_code == 401
+    changed = client.post("/auth/change-password", json={
+        "current_password": "OldPass123!", "new_password": "NewPass456!",
+    }, headers=headers)
+    assert changed.status_code == 200
+    with SessionLocal() as db:
+        user = db.scalar(select(User).where(User.username_normalized == "passwordchangeuser"))
+        assert verify_secret("NewPass456!", user.password_hash)
