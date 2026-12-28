@@ -16,7 +16,7 @@ class User(Base):
     __table_args__ = (
         CheckConstraint("length(username) BETWEEN 3 AND 24", name="ck_users_username_length"),
         Index("ix_users_username_normalized", "username_normalized", unique=True),
-        Index("ix_users_phone_normalized", "phone_normalized", unique=True),
+        Index("ix_users_phone_normalized", "phone_normalized"),
         Index("ix_users_email_normalized", "email_normalized", unique=True),
     )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
