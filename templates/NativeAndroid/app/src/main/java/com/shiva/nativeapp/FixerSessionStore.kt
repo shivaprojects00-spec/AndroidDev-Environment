@@ -23,6 +23,8 @@ object FixerSessionStore {
  fun lastBaseUrl(ctx:Context):String=ctx.getSharedPreferences(PREFS,Context.MODE_PRIVATE).getString("base","").orEmpty()
  fun encryptLocal(value:String):String=encrypt(value)
  fun decryptLocal(value:String):String=decrypt(value)
+ fun defaultChatTheme(ctx:Context):String=ctx.getSharedPreferences(PREFS,Context.MODE_PRIVATE).getString("default_chat_theme","Classic").orEmpty().ifBlank{"Classic"}
+ fun saveDefaultChatTheme(ctx:Context,theme:String){ctx.getSharedPreferences(PREFS,Context.MODE_PRIVATE).edit().putString("default_chat_theme",theme).apply()}
  fun chatTheme(ctx:Context,conversationId:String):String=ctx.getSharedPreferences(PREFS,Context.MODE_PRIVATE).getString("theme_"+conversationId,"Classic").orEmpty().ifBlank{"Classic"}
  fun saveChatTheme(ctx:Context,conversationId:String,theme:String){ctx.getSharedPreferences(PREFS,Context.MODE_PRIVATE).edit().putString("theme_"+conversationId,theme).apply()}
  fun clear(ctx:Context){ctx.getSharedPreferences(PREFS,Context.MODE_PRIVATE).edit().remove("token").remove("user").remove("user_id").apply()}
