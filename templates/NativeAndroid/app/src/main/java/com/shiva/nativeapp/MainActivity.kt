@@ -144,6 +144,9 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
       OutlinedTextField(phone,{phone=it.take(24)},Modifier.fillMaxWidth(),label={Text("Phone number with country code")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Phone),singleLine=true)
       OutlinedTextField(email,{email=it.take(254)},Modifier.fillMaxWidth(),label={Text("Email address")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Email),singleLine=true)
       OutlinedTextField(password,{password=it.take(128)},Modifier.fillMaxWidth(),label={Text("Password (10+ characters)")},visualTransformation=PasswordVisualTransformation(),singleLine=true)
+     }else if(mode=="Existing device"){
+      OutlinedTextField(user,{user=sanitizeFixerUsername(it)},Modifier.fillMaxWidth(),label={Text("Existing username")},singleLine=true)
+      Text("Use this on a device already registered to your account. Then update account details in settings.",color=Muted,fontSize=11.sp)
      }else{
       OutlinedTextField(identifier,{identifier=it.take(254)},Modifier.fillMaxWidth(),label={Text("Phone number, email or username")},singleLine=true)
       if(mode=="Log in"){
@@ -159,6 +162,7 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
       val data=withContext(Dispatchers.IO){
        when(mode){
         "Create account"->FixerApi.registerAccount(base,user,phone,email,password)
+        "Existing device"->FixerApi.loginDevice(base,user)
         "Forgot Password"->{val result=FixerApi.forgotPassword(base,identifier,recovery,newPassword);recoveryKey=result.optString("recovery_key");result}
         else->FixerApi.loginPassword(base,identifier,password)
        }
@@ -178,6 +182,7 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
       }
      }}},enabled=!busy&&isValidFixerBaseUrl(base)&&when(mode){
       "Create account"->user.length>=3&&phone.length>=8&&email.contains("@")&&password.length>=10
+      "Existing device"->user.length>=3
       "Forgot Password"->identifier.length>=3&&recovery.length>=12&&newPassword.length>=10
       else->identifier.length>=3&&password.isNotBlank()
      },modifier=Modifier.fillMaxWidth()){
