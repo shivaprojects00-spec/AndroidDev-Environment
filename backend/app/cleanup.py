@@ -80,7 +80,8 @@ def cleanup_expired_messages(batch_size: int = 500, now: datetime | None = None)
                 # Never remove conversation metadata if its owning shard cannot be checked.
                 continue
         db.execute(delete(AuthChallenge).where(
-            (AuthChallenge.expires_at <= cutoff) | (AuthChallenge.consumed_at.is_not(None))
+            (AuthChallenge.expires_at <= cutoff) |
+            (AuthChallenge.consumed_at <= cutoff - timedelta(minutes=15))
         ))
         db.commit()
 
