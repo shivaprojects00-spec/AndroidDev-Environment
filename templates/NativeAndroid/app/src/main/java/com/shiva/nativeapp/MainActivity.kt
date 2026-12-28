@@ -198,8 +198,25 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
     Row(verticalAlignment=Alignment.CenterVertically) { Text("Settings",fontSize=26.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));TextButton(onClick={showSettings=false}){Text("Done")} }
     Text("@"+session!!.username,color=Muted,fontSize=13.sp)
     Spacer(Modifier.height(16.dp))
-    listOf("Account and recovery","Privacy and blocked users","Notifications","Chat appearance","Storage and data","Help and support").forEach { item ->
-     Card(Modifier.fillMaxWidth().padding(vertical=4.dp),colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(16.dp)) { Row(Modifier.fillMaxWidth().clickable { info=item+" settings will be available here." }.padding(16.dp),verticalAlignment=Alignment.CenterVertically) { Text(item,Modifier.weight(1f),fontWeight=FontWeight.Medium);Text("›",color=Muted,fontSize=22.sp) } }
+    Text("Account security",fontWeight=FontWeight.Bold,fontSize=18.sp)
+    Text("Existing accounts can add these details without creating a new account.",color=Muted,fontSize=12.sp)
+    var accountPhone by remember { mutableStateOf("") }
+    var accountEmail by remember { mutableStateOf("") }
+    var accountPassword by remember { mutableStateOf("") }
+    OutlinedTextField(accountPhone,{accountPhone=it.take(24)},Modifier.fillMaxWidth(),label={Text("Phone number with country code")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Phone),singleLine=true)
+    OutlinedTextField(accountEmail,{accountEmail=it.take(254)},Modifier.fillMaxWidth(),label={Text("Email address")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Email),singleLine=true)
+    OutlinedTextField(accountPassword,{accountPassword=it.take(128)},Modifier.fillMaxWidth(),label={Text("Set password (10+ characters)")},visualTransformation=PasswordVisualTransformation(),singleLine=true)
+    Button(onClick={scope.launch{task{
+     val current=session!!
+     withContext(Dispatchers.IO){FixerApi.updateAccount(current.baseUrl,current.token,accountPhone,accountEmail,accountPassword)}
+     info="Account details saved securely."
+     accountPassword=""
+    }}},enabled=!busy&&accountPhone.length>=8&&accountEmail.contains("@")&&accountPassword.length>=10,modifier=Modifier.fillMaxWidth()){Text("Save account details")}
+    if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error,fontSize=12.sp)
+    if(info.isNotBlank())Text(info,color=Purple,fontSize=12.sp)
+    Spacer(Modifier.height(16.dp))
+    listOf("Privacy and blocked users","Notifications","Chat appearance","Storage and data","Help and support").forEach { item ->
+     Card(Modifier.fillMaxWidth().padding(vertical=4.dp),colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(16.dp)) { Row(Modifier.fillMaxWidth().clickable { info=item+" settings are not connected yet." }.padding(16.dp),verticalAlignment=Alignment.CenterVertically) { Text(item,Modifier.weight(1f),fontWeight=FontWeight.Medium);Text("›",color=Muted,fontSize=22.sp) } }
     }
     Spacer(Modifier.weight(1f))
     OutlinedButton(onClick={scope.launch{task{val current=session!!;withContext(Dispatchers.IO){FixerApi.clearPushToken(current.baseUrl,current.token)};FixerOutboxScheduler.cancel(ctx);FixerSessionStore.clear(ctx);session=null;inbox=emptyList();showSettings=false}}},modifier=Modifier.fillMaxWidth()) { Text("Log out") }
