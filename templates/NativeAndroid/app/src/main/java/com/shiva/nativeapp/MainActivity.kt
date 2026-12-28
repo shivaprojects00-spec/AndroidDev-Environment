@@ -281,7 +281,7 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
      OutlinedTextField(profileBio,{profileBio=it.take(160)},Modifier.fillMaxWidth(),label={Text("Bio")},placeholder={Text("Write a little about yourself")},minLines=3,maxLines=4)
      Text(profileBio.length.toString()+"/160",Modifier.align(Alignment.End),fontSize=11.sp,color=Muted)
      Spacer(Modifier.height(14.dp))
-     Button(onClick={scope.launch{task{val current=session!!;val updated=withContext(Dispatchers.IO){FixerApi.updateProfile(current.baseUrl,current.token,profileName,profileBio,if(profilePhotoChanged)profilePhoto else null,"image/jpeg")};myProfile=updated;profileName=updated.displayName;profileBio=updated.bio;profilePhoto=updated.photoData;profilePhotoChanged=false;info="Profile updated.";profileScreen=false}}},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(if(busy)"Saving…" else "Save profile")}
+     Button(onClick={scope.launch{task{val current=session!!;if(profilePhotoChanged&&profilePhoto==null)withContext(Dispatchers.IO){FixerApi.removeProfilePhoto(current.baseUrl,current.token)};val updated=withContext(Dispatchers.IO){FixerApi.updateProfile(current.baseUrl,current.token,profileName,profileBio,if(profilePhotoChanged)profilePhoto else null,"image/jpeg")};myProfile=updated;profileName=updated.displayName;profileBio=updated.bio;profilePhoto=updated.photoData;profilePhotoChanged=false;info="Profile updated.";profileScreen=false}}},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(if(busy)"Saving…" else "Save profile")}
      Text("Your username is public. Your phone number and email stay private.",fontSize=12.sp,color=Muted,modifier=Modifier.padding(top=12.dp))
      if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)
     }
@@ -786,27 +786,23 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
      }
     )
    }
-   if(selectedPeer!=null){
-    val peer=selectedPeer!!
-    AlertDialog(
-     onDismissRequest={selectedPeer=null},
-     title={Text("@"+peer.username,fontWeight=FontWeight.Bold)},
-     text={Text("FIXER username profile. Only this public username is shown; private account details are not exposed.")},
-     confirmButton={TextButton(onClick={
-      selectedPeer=null
-      scope.launch{task{
-       val current=session!!
-       val id=withContext(Dispatchers.IO){FixerApi.openConversation(current.baseUrl,current.token,peer.username)}
-       val conversation=FixerConversation(id,peer.username,"",peer.id)
-       active=conversation
-       refreshMessages(current,conversation)
-       refreshInbox(current)
-      }}
-     }){Text("Message")}},
-     dismissButton={TextButton(onClick={selectedPeer=null}){Text("Close")}}
+   if(selectedPeer!=null){val peer=selectedPeer!!
+    AlertDialog(onDismissRequest={selectedPeer=null},
+     title={Row(verticalAlignment=Alignment.CenterVertically){ProfileAvatar(peer.photoData,peer.username,52);Spacer(Modifier.width(10.dp));Column{Text(peer.displayName.ifBlank{peer.username},fontWeight=FontWeight.Bold);Text("@"+peer.username,color=Muted,fontSize=12.sp)}}},
+     text={Text(peer.bio.ifBlank{"No bio added yet."})},
+     confirmButton={TextButton(onClick={selectedPeer=null;scope.launch{task{publicProfile=withContext(Dispatchers.IO){FixerApi.publicProfile(session!!.baseUrl,session!!.token,peer.username)}}}}){Text("View profile")}},
+     dismissButton={TextButton(onClick={selectedPeer=null;scope.launch{task{val current=session!!;val id=withContext(Dispatchers.IO){FixerApi.openConversation(current.baseUrl,current.token,peer.username)};active=FixerConversation(id,peer.username,"",peer.id);refreshMessages(current,active!!)}}}){Text("Message")}}
     )
    }
-if(showAccountSwitcher){
+   if(publicProfile!=null){val profile=publicProfile!!
+    AlertDialog(onDismissRequest={publicProfile=null},
+     title={Row(verticalAlignment=Alignment.CenterVertically){ProfileAvatar(profile.photoData,profile.username,64);Spacer(Modifier.width(12.dp));Column{Text(profile.displayName.ifBlank{profile.username},fontWeight=FontWeight.Bold);Text("@"+profile.username,color=Muted,fontSize=12.sp)}}},
+     text={Text(profile.bio.ifBlank{"No bio added yet."})},
+     confirmButton={TextButton(onClick={scope.launch{task{val current=session!!;val id=withContext(Dispatchers.IO){FixerApi.openConversation(current.baseUrl,current.token,profile.username)};active=FixerConversation(id,profile.username,"",profile.id);refreshMessages(current,active!!);publicProfile=null}}}){Text("Message")}},
+     dismissButton={TextButton(onClick={publicProfile=null}){Text("Close")}}
+    )
+   }
+   if(showAccountSwitcher){
    val accounts=FixerSessionStore.savedAccounts(ctx).filter{it!=session?.username}
    AlertDialog(
     onDismissRequest={showAccountSwitcher=false},
