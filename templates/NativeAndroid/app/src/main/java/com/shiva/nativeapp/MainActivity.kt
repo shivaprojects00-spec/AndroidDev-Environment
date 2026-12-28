@@ -137,7 +137,7 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
     Card(Modifier.fillMaxWidth(),shape=RoundedCornerShape(26.dp),colors=CardDefaults.cardColors(containerColor=Color.White),elevation=CardDefaults.cardElevation(defaultElevation=3.dp)) { Column(Modifier.padding(18.dp)) {
      Text("Welcome",fontSize=23.sp,fontWeight=FontWeight.Bold,color=Ink)
      Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
-      listOf("Log in","Create account","Forgot Password").forEach{tab->FilterChip(mode==tab,{mode=tab;error="";info=""},label={Text(tab,fontSize=11.sp)})}
+      listOf("Log in","Create account","Forgot Password","Existing device").forEach{tab->FilterChip(mode==tab,{mode=tab;error="";info=""},label={Text(tab,fontSize=11.sp)})}
      }
      if(mode=="Create account"){
       OutlinedTextField(user,{user=sanitizeFixerUsername(it)},Modifier.fillMaxWidth(),label={Text("Unique username")},singleLine=true)
@@ -181,7 +181,7 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
       "Forgot Password"->identifier.length>=3&&recovery.length>=12&&newPassword.length>=10
       else->identifier.length>=3&&password.isNotBlank()
      },modifier=Modifier.fillMaxWidth()){
-      Text(if(busy)"Please wait…" else when(mode){"Create account"->"Create account";"Forgot Password"->"Reset password";else->"Log in"})
+      Text(if(busy)"Please wait…" else when(mode){"Create account"->"Create account";"Existing device"->"Continue on this device";"Forgot Password"->"Reset password";else->"Log in"})
      }
      if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error,fontSize=12.sp)
      if(info.isNotBlank())Text(info,color=Purple,fontSize=12.sp)
