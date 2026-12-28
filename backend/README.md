@@ -6,11 +6,15 @@ FastAPI service for FIXER accounts and one-to-one messaging.
 
 - `GET /health` — API and database readiness check.
 - `WS /ws` — authenticated live event stream (send the bearer token in the Authorization header).
-- `POST /auth/challenge/{register|login|recover}` — short-lived, single-use challenge bound to a username and P-256 device public key.
-- `POST /auth/register-device` and `/auth/login-device` — verify ECDSA proof from a non-exportable Android Keystore key and issue a bearer session.
+- `POST /auth/challenge/register` and `POST /auth/password-challenge` — short-lived challenges bound to the account and P-256 device public key.
+- `POST /auth/register-account` — create an account with unique username, phone number, email and password; passwords are Argon2-hashed.
+- `POST /auth/password-login` — sign in using phone, email or username plus password; a successful password proof registers the current device.
+- `PUT /auth/account` — add/update phone, email and password for an existing authenticated device account.
+- `POST /auth/forgot-password` — reset password using the recovery key; old device sessions are revoked and a rotated key is returned inside this recovery flow.
+- `POST /auth/register-device` and `/auth/login-device` — legacy registered-device migration sign-in using an Android Keystore signature.
 - `POST /auth/recover-device` — rotate the device credential using the one-time recovery key; all previously registered devices and their sessions are revoked.
 - `PUT/DELETE /devices/push-token` — register or clear the current device's FCM token.
-- Legacy password registration/login/recovery routes return HTTP 410 and cannot be used to claim an account.
+- Legacy password routes remain disabled; current account/password endpoints use the signed device challenge flow.
 - `GET /users/search?q=...` — authenticated username search.
 - `POST /conversations` — create or reuse a one-to-one conversation.
 - `GET /conversations` — list conversations.
@@ -64,8 +68,8 @@ python -m pytest -q
 
 ## Release limitations
 
-- Android account and chat screens use this API. The account UI asks only for a username; the app silently creates a P-256 signing key in Android Keystore. The private key is not exported. The API verifies short-lived, one-time challenges before issuing sessions.
-- A one-time recovery key is shown only at account creation/recovery. It must be saved to move the account to a replacement phone; recovery revokes previous device keys. Username alone is not treated as proof of account ownership.
+- Android account screens support username + phone + email + password registration, and phone/email/username + password login. Existing device accounts can migrate via registered-device sign-in or their saved recovery key, then add phone/email/password in settings. The private signing key remains in Android Keystore.
+- Recovery key entry is confined to Forgot Password. A one-time key is issued at account creation and rotated after password reset; it must be saved safely. Password reset revokes old device sessions.
 - The Android client opens an authenticated WebSocket and reconnects after a dropped connection.
 - The Android app stores outgoing messages in an encrypted local outbox and retries them when network connectivity returns. A remote message cannot travel between distant users while there is no internet or physical relay path.
 - WebSocket fan-out currently runs in one API process; multi-instance deployments need shared pub/sub.
@@ -74,4 +78,6 @@ python -m pytest -q
 - End-to-end encryption, account deletion, shared pub/sub for multiple API instances, and a full versioned migration framework remain to be implemented and tested.
 - Startup creates tables for MVP convenience; production must use versioned migrations and a backup/restore drill.
 - Recovery keys are returned once and stored only as Argon2 hashes. Device public keys are stored with SHA-256 fingerprints; private signing keys remain in Android Keystore.
+- Phone/email OTP verification is not active because no SMS/email verification provider is configured. Password sign-in challenge failures have a per-account cap; shared multi-instance throttling for every sensitive endpoint still needs implementation.
+- Biometric/device-credential unlock is enabled on Android 11+ devices that report an enrolled strong biometric or device credential. On older Android versions or unsupported devices the app currently falls back to normal session access.
 - No SMS fallback or guaranteed background push notification is implemented. Messages queued on a sender's phone are uploaded when that phone reconnects; recipient delivery requires a reachable server and then the recipient app to reconnect unless push notifications are added.
