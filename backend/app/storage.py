@@ -76,6 +76,11 @@ def shard_ids() -> tuple[str, ...]:
     return tuple(_ENGINES.keys())
 
 
+def shard_uses_primary(shard_id: str) -> bool:
+    """Return whether a message shard shares the metadata database engine."""
+    return _ENGINES.get(shard_id) is primary_engine
+
+
 def shard_session(shard_id: str):
     factory = _SESSIONS.get(shard_id)
     if factory is None:
