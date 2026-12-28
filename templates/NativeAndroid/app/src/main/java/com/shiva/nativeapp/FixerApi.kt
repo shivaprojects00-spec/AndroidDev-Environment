@@ -5,7 +5,8 @@ import android.util.Log
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
-data class FixerProfile(val id:String,val username:String,val displayName:String,val bio:String,val photoData:String?,val photoMime:String?)\ndata class FixerPeer(val id:String,val username:String,val displayName:String="",val bio:String="",val photoData:String?=null,val photoMime:String?=null)
+data class FixerProfile(val id:String,val username:String,val displayName:String,val bio:String,val photoData:String?,val photoMime:String?)
+data class FixerPeer(val id:String,val username:String,val displayName:String="",val bio:String="",val photoData:String?=null,val photoMime:String?=null)
 data class FixerConversation(val id:String,val peer:String,val lastMessage:String,val peerId:String="")
 data class FixerMessage(val id:String,val senderId:String,val body:String,val deleted:Boolean,val deliveredAt:String?,val readAt:String?,val pending:Boolean=false,val failureReason:String?=null)
 class FixerApiException(message:String,val statusCode:Int=0):Exception(message)
