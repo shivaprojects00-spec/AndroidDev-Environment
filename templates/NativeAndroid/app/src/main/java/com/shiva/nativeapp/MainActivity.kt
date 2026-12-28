@@ -85,7 +85,7 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
    }
   }
  }
- var inbox by remember{mutableStateOf(emptyList<FixerConversation>())};var blockedIds by remember{mutableStateOf(emptySet<String>())};var query by remember{mutableStateOf("")};var results by remember{mutableStateOf(emptyList<FixerPeer>())};var active by remember{mutableStateOf<FixerConversation?>(null)};var messages by remember{mutableStateOf(emptyList<FixerMessage>())};var myId by remember{mutableStateOf(session?.userId.orEmpty())};var showSettings by remember{mutableStateOf(false)};val chatThemes=remember{mutableStateMapOf<String,String>()}
+ var inbox by remember{mutableStateOf(emptyList<FixerConversation>())};var inboxLoaded by remember{mutableStateOf(false)};var blockedIds by remember{mutableStateOf(emptySet<String>())};var query by remember{mutableStateOf("")};var results by remember{mutableStateOf(emptyList<FixerPeer>())};var active by remember{mutableStateOf<FixerConversation?>(null)};var messages by remember{mutableStateOf(emptyList<FixerMessage>())};var myId by remember{mutableStateOf(session?.userId.orEmpty())};var showSettings by remember{mutableStateOf(false)};val chatThemes=remember{mutableStateMapOf<String,String>()}
  val realtime = remember { FixerRealtime() }
  fun expireSession() {
   FixerOutboxScheduler.cancel(ctx)
@@ -96,19 +96,28 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
  }
  val latestActive by rememberUpdatedState(active)
  suspend fun task(block:suspend()->Unit){busy=true;error="";try{block()}catch(e:Exception){if(e is FixerApiException && e.statusCode==401 && session!=null)expireSession() else error=e.message?:"Something went wrong"}finally{busy=false}}
- suspend fun refreshInbox(s:FixerSession){inbox=withContext(Dispatchers.IO){FixerApi.conversations(s.baseUrl,s.token)}}
+ suspend fun refreshInbox(s:FixerSession){inbox=withContext(Dispatchers.IO){FixerApi.conversations(s.baseUrl,s.token)};inboxLoaded=true}
  suspend fun refreshMessages(s:FixerSession,c:FixerConversation){
   val serverMessages=withContext(Dispatchers.IO){FixerApi.messages(s.baseUrl,s.token,c.id)}
   val queued=withContext(Dispatchers.IO){FixerOutbox(ctx).use{it.pending(s.userId,c.id)}}
   messages=serverMessages+queued.map{FixerMessage("local:"+it.clientMessageId,s.userId,it.body,false,null,null,true,it.failureReason)}
   withContext(Dispatchers.IO){serverMessages.filter{it.senderId!=s.userId}.forEach{runCatching{FixerApi.markRead(s.baseUrl,s.token,it.id)}}}
  }
+ fun logoutNow(){
+  val current=session ?: return
+  FixerOutboxScheduler.cancel(ctx)
+  FixerSessionStore.clear(ctx)
+  session=null;sessionUnlocked=true;inbox=emptyList();inboxLoaded=false;active=null;messages=emptyList();results=emptyList();blockedIds=emptySet();showSettings=false
+  error="";info="";busy=false
+  scope.launch(Dispatchers.IO){runCatching{FixerApi.clearPushToken(current.baseUrl,current.token)}}
+ }
  LaunchedEffect(session?.token){session?.let{s->
+  inboxLoaded=false
   if(Build.VERSION.SDK_INT>=33 && ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){
    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
   }
   scope.launch(Dispatchers.IO){runCatching{FixerPushNotifications.syncToken(ctx,s)}}
-  runCatching{refreshInbox(s);blockedIds=withContext(Dispatchers.IO){FixerApi.blockedUsers(s.baseUrl,s.token)}}.onFailure{if(it is FixerApiException && it.statusCode==401)expireSession() else error=it.message?:"Unable to load inbox"}
+  runCatching{refreshInbox(s);blockedIds=withContext(Dispatchers.IO){FixerApi.blockedUsers(s.baseUrl,s.token)}}.onFailure{inboxLoaded=true;if(it is FixerApiException && it.statusCode==401)expireSession() else error=it.message?:"Unable to load inbox"}
  }}
  LaunchedEffect(session?.token, active?.id) {
   val currentSession=session
@@ -257,7 +266,7 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
      Card(Modifier.fillMaxWidth().padding(vertical=4.dp),colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(16.dp)) { Row(Modifier.fillMaxWidth().clickable { info=item+" settings are not connected yet." }.padding(16.dp),verticalAlignment=Alignment.CenterVertically) { Text(item,Modifier.weight(1f),fontWeight=FontWeight.Medium);Text("›",color=Muted,fontSize=22.sp) } }
     }
     Spacer(Modifier.weight(1f))
-    OutlinedButton(onClick={scope.launch{task{val current=session!!;withContext(Dispatchers.IO){FixerApi.clearPushToken(current.baseUrl,current.token)};FixerOutboxScheduler.cancel(ctx);FixerSessionStore.clear(ctx);session=null;inbox=emptyList();showSettings=false}}},modifier=Modifier.fillMaxWidth()) { Text("Log out") }
+    OutlinedButton(onClick={logoutNow},modifier=Modifier.fillMaxWidth()) { Text("Log out") }
    }
   } else if (active == null) {
    Column(Modifier.fillMaxSize().background(Page)) {
@@ -271,18 +280,7 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
      }
      TextButton(onClick = { scope.launch { task { refreshInbox(session!!) } } }) { Text("Refresh") }
      TextButton(onClick = { showSettings=true }) { Text("Settings") }
-     TextButton(onClick = {
-      scope.launch {
-       task {
-        val current = session!!
-        withContext(Dispatchers.IO) { FixerApi.clearPushToken(current.baseUrl, current.token) }
-        FixerOutboxScheduler.cancel(ctx)
-        FixerSessionStore.clear(ctx)
-        session = null
-        inbox = emptyList()
-       }
-      }
-     }) { Text("Logout") }
+     TextButton(onClick = { logoutNow() }) { Text("Logout") }
     }
 
     Column(Modifier.padding(16.dp)) {
@@ -345,9 +343,8 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
 
     HorizontalDivider()
     Text("Your conversations", Modifier.padding(16.dp), fontWeight = FontWeight.Bold, fontSize = 19.sp)
-    if (inbox.isEmpty()) {
-     Text("No chats yet. Search a username to start.", Modifier.padding(18.dp), color = Muted)
-    }
+    if(error.isNotBlank()) Text(error,color=MaterialTheme.colorScheme.error,modifier=Modifier.padding(horizontal=16.dp,vertical=6.dp))
+    if (inbox.isEmpty()) Text(if(!inboxLoaded) "Loading your conversations…" else "No chats yet. Search a username to start.", Modifier.padding(18.dp), color = Muted)
     LazyColumn {
      items(inbox) { conversation ->
       Row(
