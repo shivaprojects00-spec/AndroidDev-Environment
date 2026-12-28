@@ -173,7 +173,7 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
      Card(Modifier.fillMaxWidth().padding(vertical=4.dp),colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(16.dp)) { Row(Modifier.fillMaxWidth().clickable { info=item+" settings will be available here." }.padding(16.dp),verticalAlignment=Alignment.CenterVertically) { Text(item,Modifier.weight(1f),fontWeight=FontWeight.Medium);Text("›",color=Muted,fontSize=22.sp) } }
     }
     Spacer(Modifier.weight(1f))
-    OutlinedButton(onClick={scope.launch{task{val current=session!!;withContext(Dispatchers.IO){FixerApi.clearPushToken(current.baseUrl,current.token)};FixerOutboxScheduler.cancel(ctx);FixerSessionStore.clear(ctx);session=null;inbox=emptyList();showSettings=false}},modifier=Modifier.fillMaxWidth()) { Text("Log out") }
+    OutlinedButton(onClick={scope.launch{task{val current=session!!;withContext(Dispatchers.IO){FixerApi.clearPushToken(current.baseUrl,current.token)};FixerOutboxScheduler.cancel(ctx);FixerSessionStore.clear(ctx);session=null;inbox=emptyList();showSettings=false}}},modifier=Modifier.fillMaxWidth()) { Text("Log out") }
    }
   } else if (active == null) {
    Column(Modifier.fillMaxSize().background(Page)) {
