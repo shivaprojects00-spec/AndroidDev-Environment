@@ -23,5 +23,7 @@ object FixerSessionStore {
  fun lastBaseUrl(ctx:Context):String=ctx.getSharedPreferences(PREFS,Context.MODE_PRIVATE).getString("base","").orEmpty()
  fun encryptLocal(value:String):String=encrypt(value)
  fun decryptLocal(value:String):String=decrypt(value)
- fun chatTheme(ctx:Context,conversationId:String):String=ctx.getSharedPreferences(PREFS,Context.MODE_PRIVATE).getString("theme_"+conversationId,"Classic").orEmpty().ifBlank{"Classic"}\n fun saveChatTheme(ctx:Context,conversationId:String,theme:String){ctx.getSharedPreferences(PREFS,Context.MODE_PRIVATE).edit().putString("theme_"+conversationId,theme).apply()}\n fun clear(ctx:Context){ctx.getSharedPreferences(PREFS,Context.MODE_PRIVATE).edit().remove("token").remove("user").remove("user_id").apply()}
+ fun chatTheme(ctx:Context,conversationId:String):String=ctx.getSharedPreferences(PREFS,Context.MODE_PRIVATE).getString("theme_"+conversationId,"Classic").orEmpty().ifBlank{"Classic"}
+ fun saveChatTheme(ctx:Context,conversationId:String,theme:String){ctx.getSharedPreferences(PREFS,Context.MODE_PRIVATE).edit().putString("theme_"+conversationId,theme).apply()}
+ fun clear(ctx:Context){ctx.getSharedPreferences(PREFS,Context.MODE_PRIVATE).edit().remove("token").remove("user").remove("user_id").apply()}
 }
