@@ -14,7 +14,7 @@ from app.database import Base, SessionLocal, engine, get_db
 from app.models import AuthChallenge, Conversation, ConversationMember, DeviceCredential, User, UserBlock, UserReport
 from app.shard_models import Message, MessageReaction
 from app.storage import choose_shard_for_new_conversation, get_shard_storage_stat, new_message_id, shard_id_from_message_id, shard_session, shard_ids
-from app.schemas import ConversationCreateIn, DeviceChallengeIn, DeviceProofIn, DeviceRecoverIn, MessageCreateIn, PushTokenIn, MessageEditIn, ReactionIn, ReportIn
+from app.schemas import AccountChallengeIn, AccountRegisterIn, PasswordLoginIn, ForgotPasswordIn, ConversationCreateIn, DeviceChallengeIn, DeviceProofIn, DeviceRecoverIn, MessageCreateIn, PushTokenIn, MessageEditIn, ReactionIn, ReportIn
 from app.security import create_access_token, decode_access_claims, device_fingerprint, hash_secret, new_recovery_key, validate_device_public_key, verify_device_signature, verify_secret
 from app.push import send_fcm_notification
 from app.cleanup import cleanup_expired_messages
@@ -47,6 +47,19 @@ async def lifespan(_app: FastAPI):
         if "storage_shard" not in columns:
             with engine.begin() as connection:
                 connection.execute(text("ALTER TABLE conversations ADD COLUMN storage_shard VARCHAR(16) NOT NULL DEFAULT 's0'"))
+    if "users" in tables:
+        columns = {column["name"] for column in inspector.get_columns("users")}
+        with engine.begin() as connection:
+            if "phone_number" not in columns:
+                connection.execute(text("ALTER TABLE users ADD COLUMN phone_number VARCHAR(24)"))
+            if "phone_normalized" not in columns:
+                connection.execute(text("ALTER TABLE users ADD COLUMN phone_normalized VARCHAR(24)"))
+            if "email" not in columns:
+                connection.execute(text("ALTER TABLE users ADD COLUMN email VARCHAR(254)"))
+            if "email_normalized" not in columns:
+                connection.execute(text("ALTER TABLE users ADD COLUMN email_normalized VARCHAR(254)"))
+            connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_phone_normalized ON users (phone_normalized)"))
+            connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_email_normalized ON users (email_normalized)"))
     retention_task = asyncio.create_task(_retention_worker())
     try:
         yield
@@ -221,6 +234,115 @@ def create_device_challenge(purpose: str, payload: DeviceChallengeIn, db: Sessio
     db.commit()
     return {"challenge_id": challenge.id, "challenge": _challenge_message(challenge),
             "expires_in_seconds": 120}
+
+
+
+
+def _normalize_phone(value: str) -> str:
+    return "".join(ch for ch in value if ch.isdigit() or ch == "+")
+
+
+def _find_account(db: Session, identifier: str) -> User | None:
+    value = identifier.strip()
+    if "@" in value:
+        return db.scalar(select(User).where(User.email_normalized == value.casefold()))
+    phone = _normalize_phone(value)
+    user = db.scalar(select(User).where(User.phone_normalized == phone)) if len(phone.lstrip("+")) >= 8 else None
+    return user or db.scalar(select(User).where(User.username_normalized == value.casefold()))
+
+
+@app.post("/auth/password-challenge")
+def password_login_challenge(payload: AccountChallengeIn, db: Session = Depends(get_db)):
+    user = _find_account(db, payload.identifier)
+    if user is None or not user.is_active:
+        raise HTTPException(status_code=404, detail="Account not found")
+    if not validate_device_public_key(payload.public_key):
+        raise HTTPException(status_code=422, detail="A valid P-256 Android device public key is required")
+    now = datetime.now(timezone.utc)
+    db.execute(delete(AuthChallenge).where(AuthChallenge.expires_at <= now))
+    pending_count = db.scalar(select(func.count(AuthChallenge.id)).where(
+        AuthChallenge.username_normalized == user.username_normalized,
+        AuthChallenge.consumed_at.is_(None), AuthChallenge.expires_at > now)) or 0
+    if pending_count >= 5:
+        raise HTTPException(status_code=429, detail="Too many pending challenges. Wait a moment and try again.")
+    challenge = AuthChallenge(
+        username=user.username, username_normalized=user.username_normalized,
+        purpose="password-login", public_key=payload.public_key,
+        nonce=secrets.token_urlsafe(32), expires_at=now + timedelta(minutes=2))
+    db.add(challenge)
+    db.commit()
+    return {"challenge_id": challenge.id, "challenge": _challenge_message(challenge), "expires_in_seconds": 120}
+
+
+@app.post("/auth/register-account", status_code=201)
+def register_account(payload: AccountRegisterIn, db: Session = Depends(get_db)):
+    challenge = _get_valid_challenge(db, payload.challenge_id, "register")
+    if not verify_device_signature(challenge.public_key, _challenge_message(challenge), payload.signature):
+        raise HTTPException(status_code=401, detail="Device proof is invalid")
+    phone = _normalize_phone(payload.phone_number)
+    email = payload.email.strip().casefold()
+    if db.scalar(select(User.id).where(User.phone_normalized == phone)):
+        raise HTTPException(status_code=409, detail="Phone number is already registered")
+    if db.scalar(select(User.id).where(User.email_normalized == email)):
+        raise HTTPException(status_code=409, detail="Email is already registered")
+    recovery_key = new_recovery_key()
+    user = User(username=challenge.username, username_normalized=challenge.username_normalized,
+        phone_number=payload.phone_number, phone_normalized=phone,
+        email=email, email_normalized=email,
+        password_hash=hash_secret(payload.password), recovery_key_hash=hash_secret(recovery_key))
+    db.add(user)
+    try:
+        db.flush()
+        fingerprint = device_fingerprint(challenge.public_key)
+        db.add(DeviceCredential(user_id=user.id, public_key=challenge.public_key, fingerprint=fingerprint))
+        db.delete(challenge)
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Username, phone number, or email is already registered")
+    return {"user": {"id": user.id, "username": user.username},
+        "access_token": create_access_token(user.id, fingerprint), "token_type": "bearer",
+        "recovery_key": recovery_key, "recovery_key_notice": "Save this key for the Forgot Password screen."}
+
+
+@app.post("/auth/password-login")
+def password_login(payload: PasswordLoginIn, db: Session = Depends(get_db)):
+    challenge = _get_valid_challenge(db, payload.challenge_id, "password-login")
+    user = db.scalar(select(User).where(User.username_normalized == challenge.username_normalized))
+    if user is None or not user.is_active or not verify_secret(payload.password, user.password_hash):
+        raise HTTPException(status_code=401, detail="Invalid account details")
+    if not verify_device_signature(challenge.public_key, _challenge_message(challenge), payload.signature):
+        raise HTTPException(status_code=401, detail="Device proof is invalid")
+    fingerprint = device_fingerprint(challenge.public_key)
+    device = db.scalar(select(DeviceCredential).where(
+        DeviceCredential.user_id == user.id, DeviceCredential.fingerprint == fingerprint))
+    if device is None:
+        db.add(DeviceCredential(user_id=user.id, public_key=challenge.public_key, fingerprint=fingerprint))
+    elif device.revoked_at is not None or device.public_key != challenge.public_key:
+        device.revoked_at = None
+        device.public_key = challenge.public_key
+    db.delete(challenge)
+    db.commit()
+    return {"access_token": create_access_token(user.id, fingerprint), "token_type": "bearer",
+        "user": {"id": user.id, "username": user.username}}
+
+
+@app.post("/auth/forgot-password")
+def forgot_password(payload: ForgotPasswordIn, db: Session = Depends(get_db)):
+    user = _find_account(db, payload.identifier)
+    if user is None or not user.is_active or not verify_secret(payload.recovery_key, user.recovery_key_hash):
+        raise HTTPException(status_code=401, detail="Invalid account identifier or recovery key")
+    user.password_hash = hash_secret(payload.new_password)
+    new_key = new_recovery_key()
+    user.recovery_key_hash = hash_secret(new_key)
+    now = datetime.now(timezone.utc)
+    devices = db.scalars(select(DeviceCredential).where(
+        DeviceCredential.user_id == user.id, DeviceCredential.revoked_at.is_(None))).all()
+    for device in devices:
+        device.revoked_at = now
+    db.commit()
+    return {"status": "password_reset", "recovery_key": new_key,
+        "notice": "Password reset. Old devices were signed out. Save the rotated recovery key in this Forgot Password flow."}
 
 
 @app.post("/auth/register-device", status_code=201)
