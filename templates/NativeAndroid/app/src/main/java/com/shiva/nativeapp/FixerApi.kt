@@ -1,6 +1,7 @@
 package com.shiva.nativeapp
 import org.json.JSONArray
 import org.json.JSONObject
+import android.util.Log
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
@@ -22,10 +23,20 @@ object FixerApi {
    if(body!=null){c.doOutput=true;c.setRequestProperty("Content-Type","application/json; charset=utf-8");c.outputStream.use{it.write(body.toString().toByteArray(Charsets.UTF_8))}}
    val status=c.responseCode
    val text=(if(status in 200..299)c.inputStream else c.errorStream)?.bufferedReader()?.use{it.readText()}.orEmpty()
-   val json=if(text.isBlank())JSONObject() else JSONObject(text)
-   if(status !in 200..299)throw FixerApiException(json.optString("detail").ifBlank{"Request failed ("+status+")"},status)
+   val json=try { if(text.isBlank()) JSONObject() else JSONObject(text) } catch(parseError:Exception) {
+    Log.e("FIXER_API","Non-JSON response for "+method+" "+path+" (HTTP "+status+"): "+text.take(1200),parseError)
+    throw FixerApiException("FIXER server is temporarily unavailable. Please try again.",status)
+   }
+   if(status !in 200..299) {
+    val detail=json.optString("detail").ifBlank { "Request could not be completed. Please try again." }
+    Log.w("FIXER_API","API request failed: "+method+" "+path+" HTTP "+status+" — "+detail)
+    throw FixerApiException(detail,status)
+   }
    return json
-  } catch(e:FixerApiException){throw e}catch(e:Exception){throw FixerApiException(e.message?:"Unable to reach FIXER server")}finally{c.disconnect()}
+  } catch(e:FixerApiException){throw e}catch(e:Exception){
+   Log.e("FIXER_API","Network/API failure for "+method+" "+path,e)
+   throw FixerApiException("Unable to connect to FIXER. Check your internet and try again.")
+  }finally{c.disconnect()}
  }
  private fun deviceAuth(b:String,u:String,purpose:String,recoveryKey:String?=null):JSONObject {
   val publicKey=FixerDeviceIdentity.publicKey()
