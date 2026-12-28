@@ -154,7 +154,7 @@ class AccountUpdateIn(BaseModel):
 class ProfileUpdateIn(BaseModel):
     display_name: str = Field(default="", max_length=48)
     bio: str = Field(default="", max_length=160)
-    photo_data: str | None = Field(default=None, max_length=420000)
+    photo_data: str | None = Field(default=None, max_length=84000)
     photo_mime: str | None = Field(default=None, max_length=32)
 
     @field_validator("photo_data")
@@ -166,8 +166,8 @@ class ProfileUpdateIn(BaseModel):
                 decoded = base64.b64decode(value, validate=True)
             except Exception as exc:
                 raise ValueError("Profile photo data is invalid") from exc
-            if not decoded or len(decoded) > 300_000:
-                raise ValueError("Profile photo must be 300 KB or smaller")
+            if not decoded or len(decoded) > 60_000:
+                raise ValueError("Profile photo must be 60 KB or smaller")
         return value
 
     @field_validator("photo_mime")
