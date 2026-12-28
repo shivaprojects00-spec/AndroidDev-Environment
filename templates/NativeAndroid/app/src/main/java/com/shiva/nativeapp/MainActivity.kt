@@ -85,7 +85,7 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
    }
   }
  }
- var inbox by remember{mutableStateOf(emptyList<FixerConversation>())};var inboxLoaded by remember{mutableStateOf(false)};var blockedIds by remember{mutableStateOf(emptySet<String>())};var query by remember{mutableStateOf("")};var results by remember{mutableStateOf(emptyList<FixerPeer>())};var active by remember{mutableStateOf<FixerConversation?>(null)};var messages by remember{mutableStateOf(emptyList<FixerMessage>())};var myId by remember{mutableStateOf(session?.userId.orEmpty())};var showSettings by remember{mutableStateOf(false)};val chatThemes=remember{mutableStateMapOf<String,String>()}
+ var inbox by remember{mutableStateOf(emptyList<FixerConversation>())};var inboxLoaded by remember{mutableStateOf(false)};var blockedIds by remember{mutableStateOf(emptySet<String>())};var query by remember{mutableStateOf("")};var results by remember{mutableStateOf(emptyList<FixerPeer>())};var selectedPeer by remember{mutableStateOf<FixerPeer?>(null)};var active by remember{mutableStateOf<FixerConversation?>(null)};var messages by remember{mutableStateOf(emptyList<FixerMessage>())};var myId by remember{mutableStateOf(session?.userId.orEmpty())};var showSettings by remember{mutableStateOf(false)};val chatThemes=remember{mutableStateMapOf<String,String>()}
  val realtime = remember { FixerRealtime() }
  fun expireSession() {
   FixerOutboxScheduler.cancel(ctx)
@@ -297,31 +297,19 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
        onClick = {
         scope.launch {
          task {
-          results = withContext(Dispatchers.IO) {
-           FixerApi.search(session!!.baseUrl, session!!.token, query.trim())
-          }
+          val term=query.trim().removePrefix("@").trim()
+          results=if(term.isBlank()) emptyList() else withContext(Dispatchers.IO){FixerApi.search(session!!.baseUrl,session!!.token,term)}
+          selectedPeer=null
          }
         }
        },
-       enabled = !busy && query.isNotBlank()
+       enabled = !busy && query.trim().removePrefix("@").isNotBlank()
       ) { Text("Search") }
      }
 
      results.forEach { peer ->
       Row(
-       modifier = Modifier.fillMaxWidth().clickable {
-        scope.launch {
-         task {
-          val id = withContext(Dispatchers.IO) {
-           FixerApi.openConversation(session!!.baseUrl, session!!.token, peer.username)
-          }
-          val conversation = FixerConversation(id, peer.username, "", peer.id)
-          active = conversation
-          refreshMessages(session!!, conversation)
-          refreshInbox(session!!)
-         }
-        }
-       }.padding(8.dp),
+       modifier = Modifier.fillMaxWidth().clickable { selectedPeer=peer }.padding(8.dp),
        verticalAlignment = Alignment.CenterVertically
       ) {
        Text("@"+peer.username, Modifier.weight(1f))
@@ -712,7 +700,27 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
    }
   }
 
-  if (recoveryKey.isNotBlank()) {
+     if(selectedPeer!=null){
+    val peer=selectedPeer!!
+    AlertDialog(
+     onDismissRequest={selectedPeer=null},
+     title={Text("@"+peer.username,fontWeight=FontWeight.Bold)},
+     text={Text("FIXER username profile. Only this public username is shown; private account details are not exposed.")},
+     confirmButton={TextButton(onClick={
+      selectedPeer=null
+      scope.launch{task{
+       val current=session!!
+       val id=withContext(Dispatchers.IO){FixerApi.openConversation(current.baseUrl,current.token,peer.username)}
+       val conversation=FixerConversation(id,peer.username,"",peer.id)
+       active=conversation
+       refreshMessages(current,conversation)
+       refreshInbox(current)
+      }}
+     }){Text("Message")}},
+     dismissButton={TextButton(onClick={selectedPeer=null}){Text("Close")}}
+    )
+   }
+if (recoveryKey.isNotBlank()) {
    AlertDialog(
     onDismissRequest = {},
     title = { Text("Your one-time recovery key") },
