@@ -59,7 +59,8 @@ object FixerApi {
  fun forgotPassword(b:String,identifier:String,key:String,newPassword:String):JSONObject =
   call(b,"/auth/forgot-password","POST",body=JSONObject().put("identifier",identifier)
    .put("recovery_key",key).put("new_password",newPassword))
-\n fun registerDevice(b:String,u:String)=deviceAuth(b,u,"register")
+\n fun updateAccount(b:String,t:String,phone:String,email:String,password:String):JSONObject = call(b,"/auth/account","PUT",t,JSONObject().put("phone_number",phone).put("email",email).put("password",password))
+ fun registerDevice(b:String,u:String)=deviceAuth(b,u,"register")
  fun loginDevice(b:String,u:String)=deviceAuth(b,u,"login")
  fun recoverDevice(b:String,u:String,key:String)=deviceAuth(b,u,"recover",key)
  fun savePushToken(b:String,t:String,pushToken:String){call(b,"/devices/push-token","PUT",t,JSONObject().put("token",pushToken))}
