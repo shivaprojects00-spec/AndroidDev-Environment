@@ -60,7 +60,7 @@ import java.net.URL
  val bitmap=remember(photoData){runCatching{photoData?.let{val bytes=Base64.decode(it,Base64.DEFAULT);BitmapFactory.decodeByteArray(bytes,0,bytes.size)?.asImageBitmap()}}.getOrNull()}
  Box(Modifier.size(size.dp).background(Color(0xFFE9DFFF),CircleShape),contentAlignment=Alignment.Center){if(bitmap!=null)Image(bitmap=bitmap,contentDescription="Profile photo",modifier=Modifier.fillMaxSize(),contentScale=ContentScale.Crop) else Text(username.take(1).uppercase(),color=Purple,fontWeight=FontWeight.Bold,fontSize=(size/2).sp)}
 }
-private fun bitmapToProfileData(bitmap:Bitmap):String{val scaled=Bitmap.createScaledBitmap(bitmap,512,512,true);val out=ByteArrayOutputStream();var quality=85;do{out.reset();scaled.compress(Bitmap.CompressFormat.JPEG,quality,out);quality-=10}while(out.size()>280_000&&quality>=35);return Base64.encodeToString(out.toByteArray(),Base64.NO_WRAP)}
+private fun bitmapToProfileData(bitmap:Bitmap):String{val scaled=Bitmap.createScaledBitmap(bitmap,256,256,true);val out=ByteArrayOutputStream();var quality=80;do{out.reset();scaled.compress(Bitmap.CompressFormat.JPEG,quality,out);quality-=10}while(out.size()>45_000&&quality>=30);return Base64.encodeToString(out.toByteArray(),Base64.NO_WRAP)}
 private fun sanitizeFixerUsername(value:String):String=value.filter { it in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_" }.take(24)
 private fun isValidFixerPassword(value:String):Boolean=value.length>=10 && value.any{it.isLetter()} && value.any{it.isDigit()} && value.any{!it.isLetterOrDigit()}
 private fun indianMobileDigits(value:String):String{val digits=value.filter{it.isDigit()};return (if(digits.length==12&&digits.startsWith("91"))digits.drop(2) else digits).take(10)}
