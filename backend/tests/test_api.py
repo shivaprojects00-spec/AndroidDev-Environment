@@ -562,3 +562,38 @@ def test_password_change_requires_current_password_and_updates_hash():
     with SessionLocal() as db:
         user = db.scalar(select(User).where(User.username_normalized == "passwordchangeuser"))
         assert verify_secret("NewPass456!", user.password_hash)
+
+
+
+def test_privacy_preferences_hide_profile_fields_and_disable_read_receipts():
+    import base64
+    _, alice = register("PrivacyAlice")
+    bob, bob_headers = register("PrivacyBob")
+    photo = base64.b64encode(b"privacy-test-photo").decode("ascii")
+    assert client.put("/users/me/profile", json={
+        "display_name": "Bob", "bio": "Private about", "photo_data": photo,
+        "photo_mime": "image/jpeg",
+    }, headers=bob_headers).status_code == 200
+    saved = client.put("/users/me/privacy", json={
+        "profile_photo_visible": False, "about_visible": False, "read_receipts_enabled": False,
+    }, headers=bob_headers)
+    assert saved.status_code == 200
+    assert saved.json()["privacy"]["read_receipts_enabled"] is False
+    public = client.get("/users/PrivacyBob/profile", headers=alice)
+    assert public.status_code == 200
+    assert public.json()["profile"]["photo_data"] is None
+    assert public.json()["profile"]["bio"] == ""
+    search = client.get("/users/search?q=PrivacyBob", headers=alice)
+    peer = next(item for item in search.json()["users"] if item["username"] == "PrivacyBob")
+    assert peer["photo_data"] is None and peer["bio"] == ""
+
+    conversation = client.post("/conversations", json={"username": "PrivacyBob"}, headers=alice).json()["conversation_id"]
+    sent = client.post(f"/conversations/{conversation}/messages", json={
+        "client_message_id": "privacy-read-message-01", "body": "No read receipt",
+    }, headers=alice)
+    message_id = sent.json()["message"]["id"]
+    read = client.post(f"/messages/{message_id}/read", headers=bob_headers)
+    assert read.status_code == 200
+    assert read.json()["status"] == "read_receipts_disabled"
+    history = client.get(f"/conversations/{conversation}/messages", headers=alice)
+    assert history.json()["messages"][0]["read_at"] is None

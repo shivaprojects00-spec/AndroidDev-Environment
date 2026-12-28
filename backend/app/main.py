@@ -11,10 +11,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.database import Base, SessionLocal, engine, get_db
-from app.models import AuthChallenge, Conversation, ConversationMember, DeviceCredential, User, UserBlock, UserReport
+from app.models import AuthChallenge, Conversation, ConversationMember, DeviceCredential, User, UserBlock, UserReport, UserPrivacy
 from app.shard_models import Message, MessageReaction
 from app.storage import choose_shard_for_new_conversation, get_shard_storage_stat, new_message_id, shard_id_from_message_id, shard_session, shard_ids
-from app.schemas import AccountChallengeIn, AccountRegisterIn, AccountUpdateIn, PasswordLoginIn, ForgotPasswordIn, ConversationCreateIn, DeviceChallengeIn, DeviceProofIn, DeviceRecoverIn, MessageCreateIn, PushTokenIn, MessageEditIn, ReactionIn, ReportIn, ProfileUpdateIn, PasswordChangeIn
+from app.schemas import AccountChallengeIn, AccountRegisterIn, AccountUpdateIn, PasswordLoginIn, ForgotPasswordIn, ConversationCreateIn, DeviceChallengeIn, DeviceProofIn, DeviceRecoverIn, MessageCreateIn, PushTokenIn, MessageEditIn, ReactionIn, ReportIn, ProfileUpdateIn, PasswordChangeIn, PrivacySettingsIn
 from app.security import create_access_token, decode_access_claims, device_fingerprint, hash_secret, new_recovery_key, validate_device_public_key, verify_device_signature, verify_secret
 from app.push import send_fcm_notification
 from app.cleanup import cleanup_expired_messages
@@ -546,14 +546,46 @@ def clear_push_token(credentials: HTTPAuthorizationCredentials | None = Depends(
 
 
 
-def _public_profile(user: User, include_photo: bool = True) -> dict:
+def _privacy_values(db: Session, user_id: str) -> dict:
+    settings = db.get(UserPrivacy, user_id)
+    return {
+        "profile_photo_visible": settings.profile_photo_visible if settings else True,
+        "about_visible": settings.about_visible if settings else True,
+        "read_receipts_enabled": settings.read_receipts_enabled if settings else True,
+    }
+
+
+@app.get("/users/me/privacy")
+def get_my_privacy(me: User = Depends(current_user), db: Session = Depends(get_db)):
+    return {"privacy": _privacy_values(db, me.id)}
+
+
+@app.put("/users/me/privacy")
+def update_my_privacy(payload: PrivacySettingsIn, me: User = Depends(current_user), db: Session = Depends(get_db)):
+    settings = db.get(UserPrivacy, me.id)
+    if settings is None:
+        settings = UserPrivacy(user_id=me.id)
+        db.add(settings)
+    settings.profile_photo_visible = payload.profile_photo_visible
+    settings.about_visible = payload.about_visible
+    settings.read_receipts_enabled = payload.read_receipts_enabled
+    db.commit()
+    return {"privacy": _privacy_values(db, me.id)}
+
+
+def _public_profile(user: User, include_photo: bool = True, viewer_id: str | None = None, db: Session | None = None) -> dict:
+    visible = _privacy_values(db, user.id) if db is not None and viewer_id != user.id else {
+        "profile_photo_visible": True, "about_visible": True, "read_receipts_enabled": True
+    }
+    photo_allowed = include_photo and visible["profile_photo_visible"]
+    about_allowed = visible["about_visible"]
     return {
         "id": user.id,
         "username": user.username,
         "display_name": user.display_name or "",
-        "bio": user.bio or "",
-        "photo_data": user.profile_photo_data if include_photo else None,
-        "photo_mime": user.profile_photo_mime if include_photo else None,
+        "bio": (user.bio or "") if about_allowed else "",
+        "photo_data": user.profile_photo_data if photo_allowed else None,
+        "photo_mime": user.profile_photo_mime if photo_allowed else None,
     }
 
 
@@ -589,7 +621,7 @@ def get_public_profile(username: str, me: User = Depends(current_user), db: Sess
         raise HTTPException(status_code=404, detail="Account not found")
     if user.id != me.id and blocked_either_way(db, me.id, user.id):
         raise HTTPException(status_code=404, detail="Account not found")
-    return {"profile": _public_profile(user)}
+    return {"profile": _public_profile(user, viewer_id=me.id, db=db)}
 
 
 @app.get("/users/search")
@@ -608,7 +640,7 @@ def search_users(q: str = Query(min_length=1, max_length=25), me: User = Depends
         not row.username_normalized.startswith(term),
         row.username_normalized,
     ))
-    return {"users": [{"id": row.id, "username": row.username, "display_name": row.display_name or "", "bio": row.bio or "", "photo_data": row.profile_photo_data, "photo_mime": row.profile_photo_mime} for row in rows[:20]]}
+    return {"users": [{"id": row.id, "username": row.username, "display_name": row.display_name or "", "bio": (row.bio or "") if _privacy_values(db, row.id)["about_visible"] else "", "photo_data": row.profile_photo_data if _privacy_values(db, row.id)["profile_photo_visible"] else None, "photo_mime": row.profile_photo_mime if _privacy_values(db, row.id)["profile_photo_visible"] else None} for row in rows[:20]]}
 
 
 @app.post("/conversations", status_code=201)
@@ -840,6 +872,9 @@ async def mark_read(message_id: str, me: User = Depends(current_user), db: Sessi
             member_or_404(db, message.conversation_id, me.id)
             if message.sender_user_id == me.id:
                 raise HTTPException(status_code=403, detail="Sender cannot acknowledge own message")
+            privacy = db.get(UserPrivacy, me.id)
+            if privacy is not None and not privacy.read_receipts_enabled:
+                return {"status": "read_receipts_disabled", "message_id": message.id, "changed": False}
             now = datetime.now(timezone.utc)
             changed = message.read_at is None
             if message.delivered_at is None:

@@ -161,6 +161,12 @@ class PasswordChangeIn(BaseModel):
         return validate_password_strength(value)
 
 
+class PrivacySettingsIn(BaseModel):
+    profile_photo_visible: bool = True
+    about_visible: bool = True
+    read_receipts_enabled: bool = True
+
+
 class ProfileUpdateIn(BaseModel):
     display_name: str = Field(default="", max_length=48)
     bio: str = Field(default="", max_length=160)

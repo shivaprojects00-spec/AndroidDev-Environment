@@ -5,6 +5,7 @@ import android.util.Log
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
+data class FixerPrivacySettings(val profilePhotoVisible:Boolean=true,val aboutVisible:Boolean=true,val readReceiptsEnabled:Boolean=true)
 data class FixerProfile(val id:String,val username:String,val displayName:String,val bio:String,val photoData:String?,val photoMime:String?)
 data class FixerPeer(val id:String,val username:String,val displayName:String="",val bio:String="",val photoData:String?=null,val photoMime:String?=null)
 data class FixerConversation(val id:String,val peer:String,val lastMessage:String,val peerId:String="")
@@ -80,6 +81,8 @@ object FixerApi {
  fun savePushToken(b:String,t:String,pushToken:String){call(b,"/devices/push-token","PUT",t,JSONObject().put("token",pushToken))}
  fun clearPushToken(b:String,t:String){call(b,"/devices/push-token","DELETE",t)}
  private fun parseProfile(x:JSONObject)=FixerProfile(x.optString("id"),x.optString("username"),x.optString("display_name"),x.optString("bio"),x.optString("photo_data").takeIf{it.isNotBlank()&&it!="null"},x.optString("photo_mime").takeIf{it.isNotBlank()&&it!="null"})
+ fun privacySettings(b:String,t:String):FixerPrivacySettings {val p=call(b,"/users/me/privacy",token=t).getJSONObject("privacy");return FixerPrivacySettings(p.optBoolean("profile_photo_visible",true),p.optBoolean("about_visible",true),p.optBoolean("read_receipts_enabled",true))}
+ fun updatePrivacySettings(b:String,t:String,p:FixerPrivacySettings):FixerPrivacySettings {val x=call(b,"/users/me/privacy","PUT",t,JSONObject().put("profile_photo_visible",p.profilePhotoVisible).put("about_visible",p.aboutVisible).put("read_receipts_enabled",p.readReceiptsEnabled)).getJSONObject("privacy");return FixerPrivacySettings(x.optBoolean("profile_photo_visible",true),x.optBoolean("about_visible",true),x.optBoolean("read_receipts_enabled",true))}
  fun myProfile(b:String,t:String)=parseProfile(call(b,"/users/me/profile",token=t).getJSONObject("profile"))
  fun publicProfile(b:String,t:String,username:String)=parseProfile(call(b,"/users/"+java.net.URLEncoder.encode(username,"UTF-8")+"/profile",token=t).getJSONObject("profile"))
  fun updateProfile(b:String,t:String,name:String,bio:String,photoData:String?,photoMime:String?):FixerProfile {

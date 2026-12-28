@@ -97,7 +97,7 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
    }
   }
  }
- var inbox by remember{mutableStateOf(emptyList<FixerConversation>())};var inboxLoaded by remember{mutableStateOf(false)};var blockedIds by remember{mutableStateOf(emptySet<String>())};var query by remember{mutableStateOf("")};var searchMessage by remember{mutableStateOf("")};var results by remember{mutableStateOf(emptyList<FixerPeer>())};var selectedPeer by remember{mutableStateOf<FixerPeer?>(null)};var active by remember{mutableStateOf<FixerConversation?>(null)};var messages by remember{mutableStateOf(emptyList<FixerMessage>())};var myId by remember{mutableStateOf(session?.userId.orEmpty())};var showSettings by remember{mutableStateOf(false)};var profileScreen by remember{mutableStateOf(false)};var publicProfile by remember{mutableStateOf<FixerProfile?>(null)};var myProfile by remember{mutableStateOf<FixerProfile?>(null)};var profileName by remember{mutableStateOf("")};var profileBio by remember{mutableStateOf("")};var profilePhoto by remember{mutableStateOf<String?>(null)};var profilePhotoChanged by remember{mutableStateOf(false)};var showAccountSwitcher by remember{mutableStateOf(false)};var settingsDialog by remember{mutableStateOf("")};var currentPasswordInput by remember{mutableStateOf("")};var newPasswordInput by remember{mutableStateOf("")};val chatThemes=remember{mutableStateMapOf<String,String>()}
+ var inbox by remember{mutableStateOf(emptyList<FixerConversation>())};var inboxLoaded by remember{mutableStateOf(false)};var blockedIds by remember{mutableStateOf(emptySet<String>())};var query by remember{mutableStateOf("")};var searchMessage by remember{mutableStateOf("")};var results by remember{mutableStateOf(emptyList<FixerPeer>())};var selectedPeer by remember{mutableStateOf<FixerPeer?>(null)};var active by remember{mutableStateOf<FixerConversation?>(null)};var messages by remember{mutableStateOf(emptyList<FixerMessage>())};var myId by remember{mutableStateOf(session?.userId.orEmpty())};var showSettings by remember{mutableStateOf(false)};var profileScreen by remember{mutableStateOf(false)};var publicProfile by remember{mutableStateOf<FixerProfile?>(null)};var myProfile by remember{mutableStateOf<FixerProfile?>(null)};var profileName by remember{mutableStateOf("")};var profileBio by remember{mutableStateOf("")};var profilePhoto by remember{mutableStateOf<String?>(null)};var profilePhotoChanged by remember{mutableStateOf(false)};var showAccountSwitcher by remember{mutableStateOf(false)};var settingsDialog by remember{mutableStateOf("")};var currentPasswordInput by remember{mutableStateOf("")};var newPasswordInput by remember{mutableStateOf("")};var privacySettings by remember{mutableStateOf(FixerPrivacySettings())};val chatThemes=remember{mutableStateMapOf<String,String>()}
  val cameraLauncher=rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()){bitmap->if(bitmap!=null){profilePhoto=bitmapToProfileData(bitmap);profilePhotoChanged=true}}
  val cameraPermissionLauncher=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){granted->if(granted)cameraLauncher.launch(null) else error="Camera permission is needed to take a profile photo."}
  val galleryLauncher=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){uri->if(uri!=null)runCatching{ctx.contentResolver.openInputStream(uri)?.use{BitmapFactory.decodeStream(it)}?.let{bitmap->profilePhoto=bitmapToProfileData(bitmap);profilePhotoChanged=true}}.onFailure{error="Could not read selected photo."}}
@@ -127,6 +127,7 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
   scope.launch(Dispatchers.IO){runCatching{FixerApi.clearPushToken(current.baseUrl,current.token)}}
  }
  LaunchedEffect(session?.token){val current=session;if(current!=null)runCatching{val p=withContext(Dispatchers.IO){FixerApi.myProfile(current.baseUrl,current.token)};myProfile=p;profileName=p.displayName;profileBio=p.bio;profilePhoto=p.photoData}}
+ LaunchedEffect(session?.token){val current=session;if(current!=null)runCatching{privacySettings=withContext(Dispatchers.IO){FixerApi.privacySettings(current.baseUrl,current.token)}}}
  LaunchedEffect(session?.token){session?.let{s->
   inboxLoaded=false
   if(Build.VERSION.SDK_INT>=33 && ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){
@@ -298,7 +299,7 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
     if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error,fontSize=12.sp)
     if(info.isNotBlank())Text(info,color=Purple,fontSize=12.sp)
     Spacer(Modifier.height(16.dp))
-    listOf("Privacy and blocked users","Change password","Account recovery","Notifications","Chat appearance","Storage and data","Help and support").forEach { item ->
+    listOf("Privacy settings","Blocked accounts","Change password","Account recovery","Notifications","Chat appearance","Storage and data","Help and support").forEach { item ->
      Card(Modifier.fillMaxWidth().padding(vertical=4.dp),colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(16.dp)) { Row(Modifier.fillMaxWidth().clickable { settingsDialog=item }.padding(16.dp),verticalAlignment=Alignment.CenterVertically) { Text(item,Modifier.weight(1f),fontWeight=FontWeight.Medium);Text("›",color=Muted,fontSize=22.sp) } }
     }
     Spacer(Modifier.weight(1f))
@@ -745,7 +746,12 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
         OutlinedTextField(newPasswordInput,{newPasswordInput=it.take(128)},Modifier.fillMaxWidth(),label={Text("New password (10+ chars, letters, numbers, symbol)")},visualTransformation=PasswordVisualTransformation(),singleLine=true)
         Text("Your current password is checked before the change is saved.",fontSize=11.sp,color=Muted)
        }
-       "Privacy and blocked users" -> Column {
+       "Privacy settings" -> Column {
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("Profile photo");Text("Show your photo on your public profile",fontSize=11.sp,color=Muted)};Switch(checked=privacySettings.profilePhotoVisible,onCheckedChange={privacySettings=privacySettings.copy(profilePhotoVisible=it)})}
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("About");Text("Show your bio on your public profile",fontSize=11.sp,color=Muted)};Switch(checked=privacySettings.aboutVisible,onCheckedChange={privacySettings=privacySettings.copy(aboutVisible=it)})}
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("Read receipts");Text("Allow others to know when you have read messages",fontSize=11.sp,color=Muted)};Switch(checked=privacySettings.readReceiptsEnabled,onCheckedChange={privacySettings=privacySettings.copy(readReceiptsEnabled=it)})}
+       }
+       "Blocked accounts" -> Column {
         Text("Blocked accounts: "+blockedIds.size)
         if(blockedIds.isEmpty())Text("You have not blocked anyone.")
         else blockedIds.forEach { Text("Account ID: "+it.take(8)+"…",fontSize=12.sp,color=Muted) }
@@ -774,7 +780,8 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
           currentPasswordInput="";newPasswordInput="";settingsDialog="";info="Password changed successfully."
          }}
         }
-        "Privacy and blocked users" -> {
+        "Privacy settings" -> {scope.launch{task{val current=session!!;privacySettings=withContext(Dispatchers.IO){FixerApi.updatePrivacySettings(current.baseUrl,current.token,privacySettings)};settingsDialog="";info="Privacy settings saved."}}}
+        "Blocked accounts" -> {
          if(blockedIds.isEmpty())settingsDialog="" else scope.launch{task{
           val current=session!!
           blockedIds.toList().forEach{id->withContext(Dispatchers.IO){FixerApi.unblockUser(current.baseUrl,current.token,id)}}
@@ -784,7 +791,7 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
         "Notifications" -> {if(Build.VERSION.SDK_INT>=33)notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS);settingsDialog=""}
         else -> settingsDialog=""
        }
-      },enabled=section!="Change password"||(currentPasswordInput.isNotBlank()&&newPasswordInput.isNotBlank()&&!busy)){Text(if(section=="Privacy and blocked users"&&blockedIds.isNotEmpty())"Unblock all" else if(section=="Change password")"Update password" else "Done")}
+      },enabled=section!="Change password"||(currentPasswordInput.isNotBlank()&&newPasswordInput.isNotBlank()&&!busy)){Text(if(section=="Blocked accounts"&&blockedIds.isNotEmpty())"Unblock all" else if(section=="Change password")"Update password" else "Done")}
      }
     )
    }

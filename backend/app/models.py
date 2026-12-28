@@ -36,6 +36,14 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
 
 
+class UserPrivacy(Base):
+    __tablename__ = "user_privacy"
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    profile_photo_visible: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    about_visible: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    read_receipts_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+
+
 class Conversation(Base):
     __tablename__ = "conversations"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
