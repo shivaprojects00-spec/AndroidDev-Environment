@@ -12,7 +12,7 @@ fun fixerBuildConfigValue(name: String): String {
 android {
     namespace = "com.shiva.nativeapp"
     compileSdk = 34
-    buildToolsVersion = "34.0.4"
+    buildToolsVersion = "35.0.0"
 
     defaultConfig {
         applicationId = "com.shiva.nativeapp"
