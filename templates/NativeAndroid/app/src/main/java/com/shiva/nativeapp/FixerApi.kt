@@ -55,5 +55,12 @@ object FixerApi {
  fun unblockUser(b:String,t:String,userId:String){call(b,"/users/"+userId+"/block","DELETE",t)}
  fun reportUser(b:String,t:String,userId:String,reason:String){call(b,"/users/"+userId+"/report","POST",t,JSONObject().put("reason",reason))}
  fun markDelivered(b:String,t:String,id:String){call(b,"/messages/"+id+"/delivered","POST",t)}
+ fun editMessage(b:String,t:String,id:String,body:String):FixerMessage {
+  val x=call(b,"/messages/"+id,"PATCH",t,JSONObject().put("body",body)).getJSONObject("message")
+  return FixerMessage(x.getString("id"),x.getString("sender_user_id"),x.optString("body"),x.optBoolean("deleted"),x.optString("delivered_at").takeIf{it.isNotBlank()},x.optString("read_at").takeIf{it.isNotBlank()})
+ }
+ fun deleteMessage(b:String,t:String,id:String){call(b,"/messages/"+id,"DELETE",t)}
+ fun addReaction(b:String,t:String,id:String,emoji:String){call(b,"/messages/"+id+"/reactions","POST",t,JSONObject().put("emoji",emoji))}
+ fun removeReaction(b:String,t:String,id:String,emoji:String){call(b,"/messages/"+id+"/reactions?emoji="+java.net.URLEncoder.encode(emoji,"UTF-8"),"DELETE",t)}
  fun markRead(b:String,t:String,id:String){call(b,"/messages/"+id+"/read","POST",t)}
 }
