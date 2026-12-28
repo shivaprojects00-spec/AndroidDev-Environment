@@ -500,11 +500,22 @@ def clear_push_token(credentials: HTTPAuthorizationCredentials | None = Depends(
 
 
 @app.get("/users/search")
-def search_users(q: str = Query(min_length=1, max_length=24), me: User = Depends(current_user), db: Session = Depends(get_db)):
-    rows = db.scalars(select(User).where(User.is_active.is_(True),
-        User.username_normalized.startswith(q.casefold()), User.id != me.id)
-        .order_by(User.username_normalized).limit(20)).all()
-    return {"users": [{"id": row.id, "username": row.username} for row in rows]}
+def search_users(q: str = Query(min_length=1, max_length=25), me: User = Depends(current_user), db: Session = Depends(get_db)):
+    term = q.strip().removeprefix("@").casefold()
+    if not term:
+        return {"users": []}
+    rows = db.scalars(select(User).where(
+        User.is_active.is_(True), User.id != me.id,
+        or_(User.username_normalized == term,
+            User.username_normalized.startswith(term),
+            User.username_normalized.contains(term, autoescape=True)),
+    ).limit(50)).all()
+    rows.sort(key=lambda row: (
+        row.username_normalized != term,
+        not row.username_normalized.startswith(term),
+        row.username_normalized,
+    ))
+    return {"users": [{"id": row.id, "username": row.username} for row in rows[:20]]}
 
 
 @app.post("/conversations", status_code=201)
