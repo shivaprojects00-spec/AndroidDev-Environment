@@ -86,7 +86,7 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
    }
   }
  }
- var inbox by remember{mutableStateOf(emptyList<FixerConversation>())};var inboxLoaded by remember{mutableStateOf(false)};var blockedIds by remember{mutableStateOf(emptySet<String>())};var query by remember{mutableStateOf("")};var searchMessage by remember{mutableStateOf("")};var results by remember{mutableStateOf(emptyList<FixerPeer>())};var selectedPeer by remember{mutableStateOf<FixerPeer?>(null)};var active by remember{mutableStateOf<FixerConversation?>(null)};var messages by remember{mutableStateOf(emptyList<FixerMessage>())};var myId by remember{mutableStateOf(session?.userId.orEmpty())};var showSettings by remember{mutableStateOf(false)};var settingsDialog by remember{mutableStateOf("")};val chatThemes=remember{mutableStateMapOf<String,String>()}
+ var inbox by remember{mutableStateOf(emptyList<FixerConversation>())};var inboxLoaded by remember{mutableStateOf(false)};var blockedIds by remember{mutableStateOf(emptySet<String>())};var query by remember{mutableStateOf("")};var searchMessage by remember{mutableStateOf("")};var results by remember{mutableStateOf(emptyList<FixerPeer>())};var selectedPeer by remember{mutableStateOf<FixerPeer?>(null)};var active by remember{mutableStateOf<FixerConversation?>(null)};var messages by remember{mutableStateOf(emptyList<FixerMessage>())};var myId by remember{mutableStateOf(session?.userId.orEmpty())};var showSettings by remember{mutableStateOf(false)};var showAccountSwitcher by remember{mutableStateOf(false)};var settingsDialog by remember{mutableStateOf("")};val chatThemes=remember{mutableStateMapOf<String,String>()}
  val realtime = remember { FixerRealtime() }
  fun expireSession() {
   FixerOutboxScheduler.cancel(ctx)
@@ -174,6 +174,16 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
     Spacer(Modifier.height(24.dp))
     Card(Modifier.fillMaxWidth(),shape=RoundedCornerShape(26.dp),colors=CardDefaults.cardColors(containerColor=Color.White),elevation=CardDefaults.cardElevation(defaultElevation=3.dp)) { Column(Modifier.padding(18.dp)) {
      Text("Welcome",fontSize=23.sp,fontWeight=FontWeight.Bold,color=Ink)
+     val savedAccounts=FixerSessionStore.savedAccounts(ctx)
+     if(savedAccounts.isNotEmpty()){
+      Text("Switch to a saved account",fontSize=12.sp,color=Muted,modifier=Modifier.padding(top=8.dp))
+      Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+       savedAccounts.forEach{saved->AssistChip(onClick={
+        val restored=FixerSessionStore.activate(ctx,saved)
+        if(restored!=null){session=restored;myId=restored.userId;error="";info=""}
+       },label={Text("@"+saved)})}
+      }
+     }
      Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){
       listOf("Log in","Create account","Forgot Password","Existing device").forEach{tab->FilterChip(mode==tab,{mode=tab;error="";info=""},label={Text(tab,fontSize=11.sp)})}
      }
@@ -763,7 +773,21 @@ class MainActivity:FragmentActivity(){override fun onCreate(savedInstanceState:B
      dismissButton={TextButton(onClick={selectedPeer=null}){Text("Close")}}
     )
    }
-if (recoveryKey.isNotBlank()) {
+if(showAccountSwitcher){
+   val accounts=FixerSessionStore.savedAccounts(ctx).filter{it!=session?.username}
+   AlertDialog(
+    onDismissRequest={showAccountSwitcher=false},
+    title={Text("Switch account")},
+    text={Column{if(accounts.isEmpty())Text("No other saved accounts on this device.") else accounts.forEach{account->TextButton(onClick={
+     val restored=FixerSessionStore.activate(ctx,account)
+     if(restored!=null){session=restored;myId=restored.userId;active=null;messages=emptyList();inbox=emptyList();inboxLoaded=false;results=emptyList();error="";info=""}
+     showAccountSwitcher=false
+    }){Text("@"+account)} }}},
+    confirmButton={TextButton(onClick={showAccountSwitcher=false}){Text("Close")}},
+    dismissButton={TextButton(onClick={showAccountSwitcher=false;session=null;sessionUnlocked=true;active=null;error="";info=""}){Text("Add account")}}
+   )
+  }
+  if (recoveryKey.isNotBlank()) {
    AlertDialog(
     onDismissRequest = {},
     title = { Text("Your one-time recovery key") },
