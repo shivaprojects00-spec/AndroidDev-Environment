@@ -62,7 +62,7 @@ async def lifespan(_app: FastAPI):
             connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_phone_normalized ON users (phone_normalized)"))
             connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_email_normalized ON users (email_normalized)"))
     migration_result = migrate_legacy_messages()
-    logging.getLogger("fixer.migrations").info("FIXER legacy chat migration: %s", migration_result)
+    logging.getLogger("fixer.migrations").warning("FIXER legacy chat migration: %s", migration_result)
     retention_task = asyncio.create_task(_retention_worker())
     try:
         yield
