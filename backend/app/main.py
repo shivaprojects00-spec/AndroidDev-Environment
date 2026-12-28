@@ -43,6 +43,19 @@ async def lifespan(_app: FastAPI):
         if "push_token" not in columns:
             with engine.begin() as connection:
                 connection.execute(text("ALTER TABLE device_credentials ADD COLUMN push_token VARCHAR(512)"))
+        # A single phone can now keep multiple account sessions on the same device.
+        # Upgrade the old globally-unique device fingerprint constraint on PostgreSQL.
+        if engine.dialect.name == "postgresql":
+            unique_constraints = inspector.get_unique_constraints("device_credentials")
+            old_constraint = next((item.get("name") for item in unique_constraints
+                                   if item.get("name") == "uq_device_fingerprint"), None)
+            with engine.begin() as connection:
+                if old_constraint:
+                    connection.execute(text("ALTER TABLE device_credentials DROP CONSTRAINT uq_device_fingerprint"))
+                connection.execute(text(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS uq_device_user_fingerprint "
+                    "ON device_credentials (user_id, fingerprint)"
+                ))
     if "conversations" in tables:
         columns = {column["name"] for column in inspector.get_columns("conversations")}
         if "storage_shard" not in columns:
