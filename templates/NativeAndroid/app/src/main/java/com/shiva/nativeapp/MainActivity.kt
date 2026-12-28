@@ -283,6 +283,9 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
    var showReportDialog by remember(active?.id) { mutableStateOf(false) }
    var showBlockConfirm by remember(active?.id) { mutableStateOf(false) }
    var reportReason by remember(active?.id) { mutableStateOf("") }
+   var editingMessageId by remember(active?.id) { mutableStateOf<String?>(null) }
+   var editDraft by remember(active?.id) { mutableStateOf("") }
+   var deletingMessageId by remember(active?.id) { mutableStateOf<String?>(null) }
    val isPeerBlocked = active!!.peerId in blockedIds
    val messageListState = rememberLazyListState()
    LaunchedEffect(messages.size) {
@@ -395,10 +398,88 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
            }
           }
          }
+         if (!message.pending && !message.deleted) {
+          Row {
+           if (message.senderId == myId) {
+            TextButton(onClick = {
+             editingMessageId = message.id
+             editDraft = message.body
+            }) { Text("Edit") }
+            TextButton(onClick = { deletingMessageId = message.id }) { Text("Delete") }
+           }
+           TextButton(onClick = {
+            scope.launch {
+             task {
+              withContext(Dispatchers.IO) {
+               FixerApi.addReaction(session!!.baseUrl, session!!.token, message.id, "👍")
+              }
+              refreshMessages(session!!, active!!)
+             }
+            }
+           }) { Text("👍") }
+          }
+         }
         }
        }
       }
      }
+    }
+
+    if (editingMessageId != null) {
+     AlertDialog(
+      onDismissRequest = { editingMessageId = null },
+      title = { Text("Edit message") },
+      text = {
+       OutlinedTextField(
+        value = editDraft,
+        onValueChange = { editDraft = it.take(10000) },
+        label = { Text("Message") },
+        maxLines = 4
+       )
+      },
+      confirmButton = {
+       TextButton(
+        enabled = editDraft.trim().isNotEmpty() && !busy,
+        onClick = {
+         val id = editingMessageId!!
+         val body = editDraft.trim()
+         editingMessageId = null
+         scope.launch {
+          task {
+           withContext(Dispatchers.IO) {
+            FixerApi.editMessage(session!!.baseUrl, session!!.token, id, body)
+           }
+           refreshMessages(session!!, active!!)
+          }
+         }
+        }
+       ) { Text("Save") }
+      },
+      dismissButton = { TextButton(onClick = { editingMessageId = null }) { Text("Cancel") } }
+     )
+    }
+
+    if (deletingMessageId != null) {
+     AlertDialog(
+      onDismissRequest = { deletingMessageId = null },
+      title = { Text("Delete message?") },
+      text = { Text("This message will be replaced with a deleted notice.") },
+      confirmButton = {
+       TextButton(onClick = {
+        val id = deletingMessageId!!
+        deletingMessageId = null
+        scope.launch {
+         task {
+          withContext(Dispatchers.IO) {
+           FixerApi.deleteMessage(session!!.baseUrl, session!!.token, id)
+          }
+          refreshMessages(session!!, active!!)
+         }
+        }
+       }) { Text("Delete") }
+      },
+      dismissButton = { TextButton(onClick = { deletingMessageId = null }) { Text("Cancel") } }
+     )
     }
 
     if (showBlockConfirm) {
