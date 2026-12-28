@@ -149,3 +149,30 @@ class AccountUpdateIn(BaseModel):
         if "@" not in value or value.startswith("@") or value.endswith("@"):
             raise ValueError("Enter a valid email address")
         return value
+
+
+class ProfileUpdateIn(BaseModel):
+    display_name: str = Field(default="", max_length=48)
+    bio: str = Field(default="", max_length=160)
+    photo_data: str | None = Field(default=None, max_length=420000)
+    photo_mime: str | None = Field(default=None, max_length=32)
+
+    @field_validator("photo_data")
+    @classmethod
+    def valid_photo_data(cls, value: str | None) -> str | None:
+        if value is not None:
+            import base64
+            try:
+                decoded = base64.b64decode(value, validate=True)
+            except Exception as exc:
+                raise ValueError("Profile photo data is invalid") from exc
+            if not decoded or len(decoded) > 300_000:
+                raise ValueError("Profile photo must be 300 KB or smaller")
+        return value
+
+    @field_validator("photo_mime")
+    @classmethod
+    def valid_photo_mime(cls, value: str | None) -> str | None:
+        if value is not None and value not in {"image/jpeg", "image/png", "image/webp"}:
+            raise ValueError("Use a JPG, PNG, or WebP profile photo")
+        return value
