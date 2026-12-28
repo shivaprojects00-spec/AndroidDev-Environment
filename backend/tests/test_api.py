@@ -501,7 +501,7 @@ def test_username_search_matches_partial_case_insensitive_and_hides_self():
 
 
 def test_same_indian_mobile_number_supports_three_accounts_only():
-    phone = "+919876543210"
+    phone = "+919000000001"
     first, _ = create_password_account("PhoneOwnerOne", phone, "phone-one@example.test")
     second, _ = create_password_account("PhoneOwnerTwo", phone, "phone-two@example.test")
     third, _ = create_password_account("PhoneOwnerThree", phone, "phone-three@example.test")
