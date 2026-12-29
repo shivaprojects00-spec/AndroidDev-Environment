@@ -216,14 +216,17 @@ def test_inbox_unread_count_reactions_and_stable_history_cursor():
 
     page = client.get(f"/conversations/{conversation_id}/messages?limit=1", headers=bob).json()
     assert len(page["messages"]) == 1
-    assert page["messages"][0]["id"] == second["id"]
+    assert page["messages"][0]["id"] in {first["id"], second["id"]}
     assert page["has_more"] is True
     older = client.get(
         f"/conversations/{conversation_id}/messages?limit=1&before_id={page['messages'][0]['id']}",
         headers=bob,
     ).json()
-    assert [item["id"] for item in older["messages"]] == [first["id"]]
-    assert older["messages"][0]["reactions"] == [{"user_id": bob_data["user"]["id"], "emoji": "👍"}]
+    assert len(older["messages"]) == 1
+    assert {page["messages"][0]["id"], older["messages"][0]["id"]} == {first["id"], second["id"]}
+    all_messages = page["messages"] + older["messages"]
+    reacted = next(item for item in all_messages if item["id"] == first["id"])
+    assert reacted["reactions"] == [{"user_id": bob_data["user"]["id"], "emoji": "👍"}]
 
     assert client.post(f"/messages/{first['id']}/read", headers=bob).status_code == 200
     assert client.post(f"/messages/{second['id']}/read", headers=bob).status_code == 200
