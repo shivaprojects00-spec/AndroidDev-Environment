@@ -70,3 +70,9 @@ The existing production API and the preview API are on Render's Free plan. Free 
 - Production Neon data has manual safety snapshots dated 2026-12-29.
 - Preview database is newly provisioned and starts empty.
 - Preview API has its own database and a separate JWT signing secret.
+
+## Remaining account-level security actions
+
+- The repository visibility is currently public. The connected GitHub integration can read repository settings but cannot change visibility; switch it to Private in GitHub repository Settings before putting any proprietary code or future secrets in the repository.
+- Three historical FIXER-debug-apk Actions artifacts were found. The current integration cannot delete artifacts. Their listed automatic expiry dates are 2027-01-04 and 2027-01-09. Delete them from the GitHub Actions artifacts page if immediate removal is required.
+- Neon Free rejected branch protection. The two manual production snapshots were verified in the snapshot lists; keep them until an independent backup policy is established.
