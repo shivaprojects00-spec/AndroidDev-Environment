@@ -40,10 +40,10 @@ let typingTimer = null;
 function loadState(){
   try{
     const saved = localStorage.getItem(STORAGE_KEY);
-    if(!saved) return {chats:clone(seedChats),profile:{name:"Shiva",bio:"Here to make things right, one conversation at a time."},theme:"Classic",privacy:{photo:true,about:true,receipts:true},drafts:{},activity:[]};
+    if(!saved) return {chats:clone(seedChats),profile:{name:"Shiva",bio:"Here to make things right, one conversation at a time."},theme:"Classic",privacy:{photo:true,about:true,receipts:true},drafts:{},activity:[],notifications:{messages:true,badges:true,sound:false,quiet:false}};
     const parsed = JSON.parse(saved);
     if(!Array.isArray(parsed.chats) || !parsed.profile) throw new Error("Invalid preview state");
-    return {...parsed,chats:parsed.chats,privacy:parsed.privacy||{photo:true,about:true,receipts:true},drafts:parsed.drafts||{},activity:parsed.activity||[]};
+    return {...parsed,chats:parsed.chats,privacy:parsed.privacy||{photo:true,about:true,receipts:true},drafts:parsed.drafts||{},activity:parsed.activity||[],notifications:parsed.notifications||{messages:true,badges:true,sound:false,quiet:false}};
   }catch(error){
     console.warn("FIXER preview state reset:",error);
     return {chats:clone(seedChats),profile:{name:"Shiva",bio:"Here to make things right, one conversation at a time."},theme:"Classic",privacy:{photo:true,about:true,receipts:true},drafts:{},activity:[]};
@@ -54,6 +54,7 @@ function persist(){
   catch(error){notify("Browser storage is full. Export or clear preview data.");console.error("Preview persistence failed:",error);}
 }
 function notify(message){
+  if(state.notifications?.quiet)return;
   const toast=$("toast");if(!toast)return;
   toast.textContent=message;toast.classList.add("show");clearTimeout(toastTimer);
   toastTimer=setTimeout(()=>toast.classList.remove("show"),2600);
@@ -65,15 +66,16 @@ function addActivity(title,detail){
 function initials(name){return (name.trim()[0]||"S").toUpperCase();}
 function currentChat(){return state.chats.find(c=>c.id===activeId)||null;}
 function setView(next){
-  const allowed=["chats","contacts","profile","settings","activity","security","storage","help"];
+  const allowed=["chats","contacts","profile","settings","activity","notifications","security","storage","help"];
   if(!allowed.includes(next))return;
   view=next;
   document.querySelectorAll(".view").forEach(el=>el.classList.toggle("active",el.id==="view-"+next));
   document.querySelectorAll(".nav-item").forEach(el=>el.classList.toggle("active",el.dataset.view===next));
-  const titles={chats:["Messages","YOUR SPACE"],contacts:["Find people","CONNECT"],profile:["My profile","YOUR IDENTITY"],settings:["Settings","PREFERENCES"],activity:["Activity","UPDATES"],security:["Security","ACCOUNT PROTECTION"],storage:["Storage & data","DATA CONTROL"],help:["Help centre","SUPPORT"]};
+  const titles={chats:["Messages","YOUR SPACE"],contacts:["Find people","CONNECT"],profile:["My profile","YOUR IDENTITY"],settings:["Settings","PREFERENCES"],activity:["Activity","UPDATES"],notifications:["Notifications","ALERT PREFERENCES"],security:["Security","ACCOUNT PROTECTION"],storage:["Storage & data","DATA CONTROL"],help:["Help centre","SUPPORT"]};
   $("page-title").textContent=titles[next][0];$("eyebrow").textContent=titles[next][1];
   if(next==="chats")renderChats();
   if(next==="activity")renderActivity();
+  if(next==="notifications")renderNotificationSettings();
   if(next==="storage")updateStorageMeter();
 }
 function renderChats(){
@@ -85,7 +87,7 @@ function renderChats(){
     return '<button class="conversation-item '+(c.id===activeId?"selected":"")+'" data-chat="'+escapeHtml(c.id)+'"><div class="avatar '+p.tone+'">'+p.initial+'</div><div class="conversation-meta"><div class="conversation-topline"><strong>'+escapeHtml(p.name)+'</strong><time>'+escapeHtml(c.time)+'</time></div><span class="conversation-preview">'+(c.pinned?"⌖ ":"")+escapeHtml(c.preview)+'</span></div>'+(c.unread?'<span class="unread-dot"></span>':'')+'</button>';
   }).join("");
   $("empty-list").classList.toggle("hidden",list.length>0);
-  $("nav-count").textContent=state.chats.filter(c=>!c.archived&&c.unread).length;
+  $("nav-count").textContent=state.notifications?.badges===false?"":state.chats.filter(c=>!c.archived&&c.unread).length;
   renderActiveChat();
 }
 function renderActiveChat(){
@@ -124,7 +126,7 @@ function sendMessage(body){
   const offline=typeof navigator!=="undefined"&&navigator.onLine===false;
   const message={id:makeId(),from:"me",body:clean,time:nowLabel(),status:offline?"queued":"sent",reactions:[],reply:replyTo?.body||null};
   chat.messages.push(message);updatePreview(chat,message);replyTo=null;state.drafts[chat.id]="";
-  persist();renderChats();notify(offline?"Message queued locally until connection returns.":"Preview message added.");
+  persist();renderChats();if(state.notifications?.messages!==false)notify(offline?"Message queued locally until connection returns.":"Preview message added.");
   addActivity("Message "+(offline?"queued":"sent"),"To "+person(chat.person).name+": "+clean.slice(0,72));
 }
 function setConnectionState(){
@@ -138,6 +140,10 @@ function flushLocalQueue(){
   state.chats.forEach(chat=>chat.messages.forEach(message=>{if(message.from==="me"&&message.status==="queued"){message.status="sent";count++;}}));
   if(count){persist();renderChats();notify(count+" locally queued preview message(s) marked sent.");}
   setConnectionState();
+}
+function renderNotificationSettings(){
+  const values=state.notifications||{messages:true,badges:true,sound:false,quiet:false};
+  for(const [key,id] of [["messages","notify-messages"],["badges","notify-badges"],["sound","notify-sound"],["quiet","notify-quiet"]])$(id).checked=values[key]===true;
 }
 function renderActivity(){
   const feed=$("activity-feed");if(!feed)return;
@@ -232,6 +238,7 @@ $("people-results").addEventListener("click",event=>{
   if(!chat){chat={id,person:id,time:"Now",preview:"New conversation",unread:false,archived:false,pinned:false,messages:[]};state.chats.unshift(chat);}
   filter="inbox";document.querySelectorAll("[data-filter]").forEach(item=>item.classList.toggle("selected",item.dataset.filter==="inbox"));persist();openChat(chat.id);
 });
+$("display-name").value=state.profile.name||"Shiva";$("bio").value=state.profile.bio||"";$("profile-avatar").textContent=initials(state.profile.name||"Shiva");document.querySelector(".mini-user strong").textContent=state.profile.name||"Shiva";
 $("profile-form").addEventListener("submit",event=>{
   event.preventDefault();const name=$("display-name").value.trim();if(!name){notify("Enter a display name.");return;}
   state.profile.name=name;state.profile.bio=$("bio").value.trim();$("profile-avatar").textContent=initials(name);document.querySelector(".mini-user strong").textContent=name;
@@ -240,10 +247,14 @@ $("profile-form").addEventListener("submit",event=>{
 $("privacy-expand").addEventListener("click",()=>{
   $("privacy-panel").classList.toggle("hidden");$("privacy-expand").textContent=$("privacy-panel").classList.contains("hidden")?"Manage →":"Hide ↑";
 });
-document.querySelectorAll(".toggle-row input").forEach((input,index)=>{
+document.querySelectorAll(".toggle-row:not(.notification-toggle) input").forEach((input,index)=>{
   const keys=["photo","about","receipts"];input.checked=state.privacy[keys[index]]!==false;
   input.addEventListener("change",()=>{state.privacy[keys[index]]=input.checked;persist();addActivity("Privacy preference changed",keys[index]+" visibility is "+(input.checked?"on":"off")+".");notify("Preview privacy preference saved.");});
 });
+for(const [key,id] of [["messages","notify-messages"],["badges","notify-badges"],["sound","notify-sound"],["quiet","notify-quiet"]]){
+  $(id).checked=state.notifications?.[key]===true;
+  $(id).addEventListener("change",event=>{state.notifications={...(state.notifications||{}),[key]:event.target.checked};persist();addActivity("Notification preference changed",key+" is "+(event.target.checked?"on":"off")+".");if(key!=="quiet")notify("Notification preference saved locally.");});
+}
 $("theme-select").value=state.theme||"Classic";applyTheme($("theme-select").value);
 $("theme-select").addEventListener("change",event=>{applyTheme(event.target.value);notify(event.target.value+" theme applied.");});
 $("help-preview").addEventListener("click",()=>setView("help"));
