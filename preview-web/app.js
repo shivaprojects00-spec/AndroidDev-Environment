@@ -102,7 +102,7 @@ function renderChats(){
   renderActiveChat();
 }
 function renderActiveChat(){
-  const chat=currentChat();if(!chat)return;
+  const chat=currentChat();if(!chat){$("active-name").textContent="Select a conversation";$("active-avatar").textContent="F";$("message-stream").innerHTML='<div class="empty-search">Your server inbox is ready. Find a person to start a conversation.</div>';$("message-input").value="";return;}
   const p=person(chat.person);if(!p)return;
   $("active-name").textContent=p.name;$("active-avatar").textContent=p.initial;$("active-avatar").className="avatar "+p.tone;
   $("chat-context").innerHTML='<span>✦</span> A calm space to talk things through.';
@@ -124,29 +124,34 @@ function renderMessage(message,p){
   const status=mine?({queued:" · Queued",sent:" · Sent",delivered:" · Delivered",read:" · Read"}[message.status]||""):"";
   return '<article class="message-row '+(mine?"mine":"")+'" data-message="'+escapeHtml(message.id)+'">'+(!mine?'<div class="avatar message-avatar '+p.tone+'">'+p.initial+'</div>':'')+'<div class="bubble-wrap"><div class="bubble">'+(message.reply?'<div class="quoted-message">'+escapeHtml(message.reply)+'</div>':"")+escapeHtml(message.body)+(message.edited?' <span class="edited-tag">edited</span>':"")+'</div><div class="message-meta"><span class="message-time">'+escapeHtml(message.time)+status+'</span><div class="message-actions"><button title="Reply" data-action="reply" data-id="'+escapeHtml(message.id)+'">↩</button><button title="React" data-action="react" data-id="'+escapeHtml(message.id)+'">☺</button>'+(mine?'<button title="Edit" data-action="edit" data-id="'+escapeHtml(message.id)+'">✎</button><button title="Delete" data-action="delete" data-id="'+escapeHtml(message.id)+'">⌫</button>':"")+'<button title="Copy" data-action="copy" data-id="'+escapeHtml(message.id)+'">▢</button></div></div>'+(reactions?'<div class="reaction-list">'+reactions+'</div>':"")+'</div></article>';
 }
-function openChat(id){
+async function openChat(id){
   const chat=state.chats.find(c=>c.id===id);if(!chat)return;
-  activeId=id;chat.unread=false;replyTo=null;persist();setView("chats");renderChats();
+  activeId=id;chat.unread=0;replyTo=null;persist();setView("chats");renderChats();
+  if(serverMode())await loadServerMessages(chat,true);
 }
 function updatePreview(chat,message){
   chat.preview=message.body;chat.time=message.time;
 }
-function sendMessage(body){
+async function sendMessage(body){
   const chat=currentChat();if(!chat)return;
   const clean=body.trim();if(!clean)return;
   const offline=typeof navigator!=="undefined"&&navigator.onLine===false;
-  const message={id:makeId(),from:"me",body:clean,time:nowLabel(),status:offline?"queued":"sent",reactions:[],reply:replyTo?.body||null};
-  chat.messages.push(message);updatePreview(chat,message);replyTo=null;state.drafts[chat.id]="";
-  persist();renderChats();if(state.notifications?.messages!==false)notify(offline?"Message queued locally until connection returns.":"Preview message added.");
-  addActivity("Message "+(offline?"queued":"sent"),"To "+person(chat.person).name+": "+clean.slice(0,72));
+  const clientId=makeId().replace(/[^A-Za-z0-9_-]/g,"_");
+  const message={id:clientId,client_message_id:clientId,from:"me",body:clean,time:nowLabel(),status:offline?"queued":(serverMode()?"sending":"sent"),reactions:[],reply:replyTo?.body||null};
+  chat.messages.push(message);updatePreview(chat,message);replyTo=null;state.drafts[chat.id]="";persist();renderChats();
+  if(serverMode()&&!offline){try{await sendServerMessage(chat,message);notify("Message saved on FIXER server.");}catch(error){message.status=(!error.status||error.status===429||error.status===503)?"queued":"failed";persist();renderChats();notify(error.message||"Message could not be sent.");}}
+  else if(serverMode())notify("Offline. Message queued for retry.");
+  else notify(offline?"Message queued locally until connection returns.":"Preview message added locally.");
+  addActivity("Message "+message.status,"To "+(person(chat.person)?.name||"contact")+": "+clean.slice(0,72));
 }
-function setConnectionState(){
+function setConnectionState(detail){
   const online=typeof navigator==="undefined"||navigator.onLine!==false;
-  $("connection-state").textContent=online?"Preview mode · local sample data":"Offline · local retry queue";
-  $("connection-state").classList.toggle("offline-state",!online);
+  $("connection-state").textContent=serverMode()?(online?(detail||"Connected · server-synced inbox"):"Offline · messages queued for retry"):(online?"Preview sample mode · local only":"Offline · local sample queue");
+  $("connection-state").classList.toggle("offline-state",!online||Boolean(detail));
 }
-function flushLocalQueue(){
+async function flushLocalQueue(){
   if(typeof navigator!=="undefined"&&navigator.onLine===false)return;
+  if(serverMode()){await flushServerQueue();await refreshServerConversations();setConnectionState();return;}
   let count=0;
   state.chats.forEach(chat=>chat.messages.forEach(message=>{if(message.from==="me"&&message.status==="queued"){message.status="sent";count++;}}));
   if(count){persist();renderChats();notify(count+" locally queued preview message(s) marked sent.");}
