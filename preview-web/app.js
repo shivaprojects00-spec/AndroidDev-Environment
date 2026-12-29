@@ -184,6 +184,7 @@ document.querySelectorAll("[data-go]").forEach(button=>button.addEventListener("
 document.querySelectorAll("[data-filter]").forEach(button=>button.addEventListener("click",()=>{
   filter=button.dataset.filter;document.querySelectorAll("[data-filter]").forEach(item=>item.classList.toggle("selected",item===button));renderChats();
 }));
+$("conversation-list").addEventListener("click",event=>{const button=event.target.closest("[data-chat]");if(button)openChat(button.dataset.chat);});
 $("chat-filter").addEventListener("input",renderChats);
 $("message-form").addEventListener("submit",event=>{
   event.preventDefault();const input=$("message-input");const body=input.value.trim();if(!body)return;
