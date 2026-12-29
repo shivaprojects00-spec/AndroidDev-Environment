@@ -1,0 +1,38 @@
+name: FIXER Preview Backend Tests
+
+on:
+  push:
+    branches:
+      - preview/fixer-isolated-foundation
+    paths:
+      - "backend/**"
+      - ".github/workflows/fixer-preview-tests.yml"
+  pull_request:
+    branches:
+      - preview/fixer-isolated-foundation
+    paths:
+      - "backend/**"
+      - ".github/workflows/fixer-preview-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  backend-tests:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Checkout preview branch
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements-dev.txt
+      - name: Install test dependencies
+        run: python -m pip install -r requirements-dev.txt
+      - name: Run isolated backend API tests
+        run: python -m pytest -q tests/test_api.py
