@@ -1,52 +1,45 @@
-# FIXER Preview — Messaging and Sections Checkpoint
+# FIXER Preview — Server Messaging Foundation
 
-## Scope delivered
+## Isolation
+- Changes are limited to `preview-web/`, `backend/app/main.py`, and `backend/tests/test_api.py` on `preview/fixer-isolated-foundation`.
+- Preview uses its own Render API service and Neon branch/database.
+- Production API, production database, Android source and APK workflows are untouched.
 
-This checkpoint changes only `preview-web/` on `preview/fixer-isolated-foundation`. It does not modify Android source, production API code, production databases, or production Render configuration.
+## Messaging capabilities connected
+- Authenticated username directory search.
+- Server-backed 1-to-1 conversation creation and inbox/archive lists.
+- Persistent server message history with cursor pagination (`before_id`).
+- Unread counts from persisted message read state.
+- Idempotent message send using a stable client-generated message ID; retry reuses the same ID.
+- Server-backed edit, delete, reactions, delivered/read acknowledgements and archive/restore.
+- Authenticated WebSocket events with explicit preview-origin validation.
+- Browser WebSocket auth uses a negotiated `fixer.v1` subprotocol; bearer token is not placed in the URL.
+- Typing start/stop events are authorized against conversation membership.
+- Eight-second HTTP reconciliation remains as a reconnect / slow-network fallback.
+- Read receipts can be hidden from the sender while the recipient's own unread state still advances.
 
-### Sections
-- Messages
-- Find people
-- My profile
-- Activity
-- Notifications
-- Settings
-- Security
-- Storage & data
-- Help centre
+## Reliability and security choices
+- Message history is the durable source of truth; WebSocket is the low-latency event path.
+- Client message IDs make retries safe against duplicate insertion.
+- History cursors use the ordered `(created_at, id)` pair to avoid timestamp-tie gaps.
+- WebSocket frames are size-limited; unsupported or unauthorized events are rejected.
+- WebSocket origin is restricted to the isolated preview website; native clients without a browser Origin header continue to use Authorization headers.
+- Message history is returned newest-page-first with a stable older-page cursor.
+- Message retention remains the configured 20-day policy.
 
-### Interactive messaging in browser preview
-- Conversation selection and username-based sample contact search
-- Inbox/archive filtering, archive/restore and pin/unpin
-- Message search within the selected conversation
-- Send, reply, edit-own-message, delete-own-message, copy and emoji reaction controls
-- Local draft persistence and local preview state persistence
-- Simulated offline queue: messages are marked queued while the browser reports offline, then marked sent when it reports online
-- Message activity feed and unread navigation badge preference
+## Automated checks added
+- Inbox unread counts, archive state and reaction history.
+- Stable cursor pagination across messages sharing a timestamp.
+- Unread count after read receipts are disabled.
+- Browser WebSocket subprotocol authentication and typing events.
 
-### Other interactive preview functions
-- Profile display name and about text save locally and persist across reloads
-- Privacy preference toggles persist locally
-- Notification preferences: in-app alert, unread badge, sound preference flag and quiet mode
-- Theme selection, preview JSON export, local preview reset and storage-size indicator
-- Help and security information panels
-
-## Verification performed
-
-- JavaScript parsed successfully in the V8 runtime.
-- All JavaScript DOM ID references were checked against the HTML; no missing IDs.
-- Duplicate HTML IDs: none.
-- Every navigation item has a matching view section.
-- Runtime smoke harness passed: initial state load, message send, offline queue, queue flush, profile persistence, notification preference persistence, conversation selection, reply, edit, reaction, pin, archive and username search.
-
-## Deliberate preview boundaries
-
-- This remains sample-data browser preview. It does not create or authenticate real accounts.
-- Preview messages and preferences are saved in this browser's local storage only.
-- Offline queue is a UI simulation, not a durable server sync queue.
-- Firebase push, Android notification delivery, attachments, live WebSocket, end-to-end encryption, calls and production user data are not connected.
-- Security panels describe the current backend design and clearly mark unfinished capabilities. No claim of E2E encryption is made.
+## Explicit remaining scope
+- Current conversation creation remains direct-message only; group conversations need a separate membership/read-cursor model.
+- The preview UI currently loads the latest 50 messages and supports older-page loading.
+- Replies are still a presentation-only quote; the current backend message schema does not persist reply references.
+- Attachments, media storage, E2E encryption, durable multi-instance event fan-out, push notifications and multi-device per-recipient read cursors are not claimed complete.
+- Browser offline retries are persisted in this preview's local account cache and retry with the same client message ID; this is not yet an encrypted durable outbox.
+- Backend test cases were added but must pass the project's test runner before this checkpoint can be called fully verified.
 
 ## Acceptance gate
-
-Do not merge this checkpoint into the production branch or build an APK from it. Next foundation is isolated API integration with explicit sign-in and data-boundary tests, followed by separate backend messaging reliability work.
+Do not merge into the production branch or build an APK from this preview branch. Verify the isolated account + messaging flow end-to-end first.
