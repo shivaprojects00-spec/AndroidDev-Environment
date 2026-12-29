@@ -1,3 +1,4 @@
+import json
 from contextlib import asynccontextmanager
 import asyncio
 import logging
@@ -116,8 +117,8 @@ class ConnectionManager:
     def __init__(self):
         self.connections: dict[str, set[WebSocket]] = {}
 
-    async def connect(self, user_id: str, websocket: WebSocket) -> None:
-        await websocket.accept()
+    async def connect(self, user_id: str, websocket: WebSocket, subprotocol: str | None = None) -> None:
+        await websocket.accept(subprotocol=subprotocol)
         self.connections.setdefault(user_id, set()).add(websocket)
 
     def disconnect(self, user_id: str, websocket: WebSocket) -> None:
@@ -142,6 +143,23 @@ class ConnectionManager:
         event = {"type": "message.new", "message": serialize_message(message)}
         for user_id in recipients:
             await self.send_user(user_id, event)
+
+    async def broadcast_typing(self, db: Session, conversation_id: str, user_id: str, active: bool) -> None:
+        recipients = db.scalars(select(ConversationMember.user_id).where(
+            ConversationMember.conversation_id == conversation_id,
+            ConversationMember.user_id != user_id,
+        )).all()
+        sender = db.get(User, user_id)
+        event = {
+            "type": "typing",
+            "conversation_id": conversation_id,
+            "user_id": user_id,
+            "username": sender.username if sender else "",
+            "active": active,
+            "expires_in_ms": 5000,
+        }
+        for recipient_id in recipients:
+            await self.send_user(recipient_id, event)
 
 connections = ConnectionManager()
 
@@ -1080,10 +1098,18 @@ def remove_reaction(message_id: str, emoji: str = Query(min_length=1, max_length
 
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
-    """Authenticated event stream. Tokens are sent in the Authorization header."""
+    """Authenticated, origin-checked event stream for mobile and browser clients."""
+    origin = websocket.headers.get("origin")
+    if origin and origin != "https://fixer-preview.onrender.com":
+        await websocket.close(code=4403)
+        return
+    protocols = [item.strip() for item in websocket.headers.get("sec-websocket-protocol", "").split(",") if item.strip()]
     authorization = websocket.headers.get("authorization", "")
     scheme, _, token = authorization.partition(" ")
-    claims = decode_access_claims(token) if scheme.lower() == "bearer" else None
+    if scheme.lower() != "bearer" or not token:
+        token_protocol = next((item[7:] for item in protocols if item.startswith("bearer.")), "")
+        token = token_protocol
+    claims = decode_access_claims(token) if token else None
     if not claims:
         await websocket.close(code=4401)
         return
@@ -1097,13 +1123,41 @@ async def websocket_endpoint(websocket: WebSocket):
         if user is None or not user.is_active or device is None:
             await websocket.close(code=4401)
             return
-    await connections.connect(user_id, websocket)
+    selected_protocol = "fixer.v1" if "fixer.v1" in protocols else None
+    await connections.connect(user_id, websocket, selected_protocol)
     try:
-        await websocket.send_json({"type": "connected"})
+        await websocket.send_json({"type": "connected", "protocol": "fixer.v1"})
         while True:
             incoming = await websocket.receive_text()
+            if len(incoming) > 4096:
+                await websocket.close(code=1009)
+                return
             if incoming == "ping":
                 await websocket.send_json({"type": "pong"})
+                continue
+            try:
+                event = json.loads(incoming)
+            except (TypeError, ValueError):
+                await websocket.send_json({"type": "error", "code": "invalid_event"})
+                continue
+            if not isinstance(event, dict) or event.get("type") not in {"typing.start", "typing.stop"}:
+                await websocket.send_json({"type": "error", "code": "unsupported_event"})
+                continue
+            conversation_id = event.get("conversation_id")
+            if not isinstance(conversation_id, str) or not 1 <= len(conversation_id) <= 64:
+                await websocket.send_json({"type": "error", "code": "invalid_conversation"})
+                continue
+            with SessionLocal() as db:
+                is_member = db.scalar(select(ConversationMember.id).where(
+                    ConversationMember.conversation_id == conversation_id,
+                    ConversationMember.user_id == user_id,
+                )) is not None
+                if not is_member:
+                    await websocket.send_json({"type": "error", "code": "conversation_unavailable"})
+                    continue
+                await connections.broadcast_typing(
+                    db, conversation_id, user_id, event["type"] == "typing.start"
+                )
     except WebSocketDisconnect:
         pass
     finally:
