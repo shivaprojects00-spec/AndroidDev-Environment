@@ -240,21 +240,21 @@ $("message-input").addEventListener("input",event=>{
   const chat=currentChat();if(chat){state.drafts[chat.id]=event.target.value;persist();}
   clearTimeout(typingTimer);$("typing-state").textContent="";typingTimer=setTimeout(()=>$("typing-state").textContent="",900);
 });
-$("message-stream").addEventListener("click",event=>{
+$("message-stream").addEventListener("click",async event=>{
   const button=event.target.closest("[data-action],[data-reaction]");if(!button)return;
   const chat=currentChat();if(!chat)return;
   const id=button.dataset.id||button.dataset.reaction;const message=chat.messages.find(item=>item.id===id);if(!message)return;
-  if(button.dataset.reaction){const emoji=button.dataset.emoji;message.reactions=(message.reactions||[]).filter(item=>item!==emoji);persist();renderActiveChat();return;}
+  if(button.dataset.reaction){const emoji=button.dataset.emoji;if(serverMode()){try{await serverCall("/messages/"+encodeURIComponent(message.id)+"/reactions?emoji="+encodeURIComponent(emoji),null,"DELETE");await loadServerMessages(chat,false);}catch(error){notify(error.message||"Reaction update failed.");}return;}message.reactions=(message.reactions||[]).filter(item=>item!==emoji);persist();renderActiveChat();return;}
   const action=button.dataset.action;
   if(action==="reply"){replyTo={id:message.id,body:message.body};$("reply-preview").classList.remove("hidden");$("reply-label").textContent="Replying to: "+message.body.slice(0,90);$("message-input").focus();}
-  if(action==="react"){const emoji=prompt("Choose a reaction: 👍 ❤️ 😂 🙏 🤝");if(emoji){message.reactions=[...(message.reactions||[]),emoji.slice(0,8)];persist();renderActiveChat();}}
+  if(action==="react"){const emoji=prompt("Choose a reaction: 👍 ❤️ 😂 🙏 🤝");if(emoji){if(serverMode()){try{await serverCall("/messages/"+encodeURIComponent(message.id)+"/reactions",{emoji:emoji.slice(0,8)},"POST");await loadServerMessages(chat,false);}catch(error){notify(error.message||"Reaction update failed.");}}else{message.reactions=[...(message.reactions||[]),emoji.slice(0,8)];persist();renderActiveChat();}}}
   if(action==="edit"){
     if(message.from!=="me")return;
-    const next=prompt("Edit message",message.body);if(next!==null&&next.trim()){message.body=next.trim();message.edited=true;updatePreview(chat,message);persist();renderChats();addActivity("Message edited","A preview message was edited.");}
+    const next=prompt("Edit message",message.body);if(next!==null&&next.trim()){if(serverMode()){try{await serverCall("/messages/"+encodeURIComponent(message.id),{body:next.trim()},"PATCH");await loadServerMessages(chat,false);await refreshServerConversations();notify("Message edited on server.");}catch(error){notify(error.message||"Message edit failed.");}}else{message.body=next.trim();message.edited=true;updatePreview(chat,message);persist();renderChats();addActivity("Message edited","A preview message was edited.");}}
   }
   if(action==="delete"){
-    if(message.from!=="me"||!confirm("Delete this preview message?"))return;
-    message.body="This message was deleted";message.deleted=true;message.reactions=[];persist();renderChats();addActivity("Message deleted","A preview message was deleted locally.");
+    if(message.from!=="me"||!confirm("Delete this message?"))return;
+    if(serverMode()){try{await serverCall("/messages/"+encodeURIComponent(message.id),null,"DELETE");await loadServerMessages(chat,false);await refreshServerConversations();notify("Message deleted on server.");}catch(error){notify(error.message||"Message delete failed.");}}else{message.body="This message was deleted";message.deleted=true;message.reactions=[];persist();renderChats();addActivity("Message deleted","A preview message was deleted locally.");}
   }
   if(action==="copy"){
     const text=message.body;
