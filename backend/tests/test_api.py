@@ -353,6 +353,42 @@ def test_websocket_delivers_messages_and_read_receipts():
 
 
 
+
+def test_browser_websocket_subprotocol_auth_and_typing_events():
+    alice_data, alice = register("TypingAlice")
+    bob_data, bob = register("TypingBob")
+    conversation = client.post("/conversations", json={"username": "TypingBob"}, headers=alice).json()["conversation_id"]
+    alice_token = alice["Authorization"].split(" ", 1)[1]
+    bob_token = bob["Authorization"].split(" ", 1)[1]
+    with client.websocket_connect(
+        "/ws", subprotocols=["fixer.v1", "bearer." + alice_token],
+        headers={"origin": "https://fixer-preview.onrender.com"},
+    ) as sender_socket:
+        with client.websocket_connect(
+            "/ws", subprotocols=["fixer.v1", "bearer." + bob_token],
+            headers={"origin": "https://fixer-preview.onrender.com"},
+        ) as receiver_socket:
+            assert sender_socket.accepted_subprotocol == "fixer.v1"
+            assert receiver_socket.accepted_subprotocol == "fixer.v1"
+            assert sender_socket.receive_json()["type"] == "connected"
+            assert receiver_socket.receive_json()["type"] == "connected"
+            sender_socket.send_json({
+                "type": "typing.start", "conversation_id": conversation,
+            })
+            event = receiver_socket.receive_json()
+            assert event["type"] == "typing"
+            assert event["conversation_id"] == conversation
+            assert event["user_id"] == alice_data["user"]["id"]
+            assert event["username"] == "TypingAlice"
+            assert event["active"] is True
+            sender_socket.send_json({
+                "type": "typing.stop", "conversation_id": conversation,
+            })
+            stopped = receiver_socket.receive_json()
+            assert stopped["type"] == "typing" and stopped["active"] is False
+            assert bob_data["user"]["id"] != alice_data["user"]["id"]
+
+
 def test_device_recovery_expires_existing_websocket_sessions():
     account, headers = register("SocketRecovery")
     replacement_key = ec.generate_private_key(ec.SECP256R1())
