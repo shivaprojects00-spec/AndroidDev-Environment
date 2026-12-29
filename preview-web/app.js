@@ -53,7 +53,7 @@ function loadState(){
     return {...parsed,chats:parsed.chats,privacy:parsed.privacy||{photo:true,about:true,receipts:true},drafts:parsed.drafts||{},activity:parsed.activity||[],notifications:parsed.notifications||{messages:true,badges:true,sound:false,quiet:false}};
   }catch(error){
     console.warn("FIXER preview state reset:",error);
-    return {chats:clone(seedChats),profile:{name:"Shiva",bio:"Here to make things right, one conversation at a time."},theme:"Classic",privacy:{photo:true,about:true,receipts:true},drafts:{},activity:[],notifications:{messages:true,badges:true,sound:false,quiet:false}};
+    return activeAccount()?blankAccountState(activeAccount().user.username):{chats:clone(seedChats),profile:{name:"Shiva",bio:"Here to make things right, one conversation at a time."},theme:"Classic",privacy:{photo:true,about:true,receipts:true},drafts:{},activity:[],notifications:{messages:true,badges:true,sound:false,quiet:false}};
   }
 }
 function persist(){
