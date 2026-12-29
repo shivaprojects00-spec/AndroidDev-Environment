@@ -170,8 +170,13 @@ function updateStorageMeter(){
   const kb=bytes/1024;$("storage-size").textContent=kb.toFixed(1)+" KB";
   $("storage-fill").style.width=Math.min(100,kb/512*100)+"%";
 }
-function renderContacts(query){
+async function renderContacts(query){
   const q=query.trim().replace(/^@/,"").toLowerCase();
+  if(serverMode()){
+    if(!q){$("people-results").innerHTML='<div class="hint-card">Enter a username to search FIXER accounts.</div>';return;}
+    $("people-results").innerHTML='<div class="hint-card">Searching the FIXER directory…</div>';
+    try{const result=await serverCall("/users/search?q="+encodeURIComponent(q));const found=result.users||[];found.forEach(rememberServerPerson);$("people-results").innerHTML=found.length?found.map(user=>{const p=rememberServerPerson(user);return '<div class="person-result"><div class="avatar '+p.tone+'">'+escapeHtml(p.initial)+'</div><div class="person-result-copy"><b>'+escapeHtml(p.name)+'</b><small>@'+escapeHtml(p.username)+' · '+escapeHtml(p.bio)+'</small></div><button class="primary-btn" data-start="'+escapeHtml(p.username)+'">Message</button></div>';}).join(""):'<div class="hint-card">No FIXER account found for that username.</div>';}catch(error){$("people-results").innerHTML='<div class="hint-card">'+escapeHtml(error.message)+'</div>';}return;
+  }
   const found=q?people.filter(p=>p.username.includes(q)||p.name.toLowerCase().includes(q)):[];
   $("people-results").innerHTML=found.length?found.map(p=>'<div class="person-result"><div class="avatar '+p.tone+'">'+p.initial+'</div><div class="person-result-copy"><b>'+escapeHtml(p.name)+'</b><small>@'+escapeHtml(p.username)+' · '+escapeHtml(p.bio)+'</small></div><button class="primary-btn" data-start="'+p.id+'">Message</button></div>').join(""):'<div class="hint-card">'+(q?"No sample account found. Try aarav_demo, maya_demo or riya_demo.":"Enter a username to search sample contacts.")+'</div>';
 }
@@ -261,10 +266,10 @@ $("cancel-reply").addEventListener("click",()=>{replyTo=null;$("reply-preview").
 $("search-in-chat").addEventListener("click",()=>{$("chat-search").classList.toggle("hidden");$("message-search-query").focus();});
 $("close-message-search").addEventListener("click",()=>{$("message-search-query").value="";$("chat-search").classList.add("hidden");renderActiveChat();});
 $("message-search-query").addEventListener("input",renderActiveChat);
-$("archive-chat").addEventListener("click",()=>{
-  const chat=currentChat();if(!chat)return;chat.archived=!chat.archived;filter=chat.archived?"archived":"inbox";
-  document.querySelectorAll("[data-filter]").forEach(item=>item.classList.toggle("selected",item.dataset.filter===filter));
-  persist();renderChats();notify(chat.archived?"Conversation archived in preview.":"Conversation restored to inbox.");
+$("archive-chat").addEventListener("click",async()=>{
+  const chat=currentChat();if(!chat)return;const next=!chat.archived;
+  if(serverMode()){try{await serverCall("/conversations/"+encodeURIComponent(chat.id)+"/archive",null,next?"POST":"DELETE");await refreshServerConversations();filter=next?"archived":"inbox";document.querySelectorAll("[data-filter]").forEach(item=>item.classList.toggle("selected",item.dataset.filter===filter));notify(next?"Conversation archived.":"Conversation restored.");}catch(error){notify(error.message||"Archive action failed.");}return;}
+  chat.archived=next;filter=next?"archived":"inbox";document.querySelectorAll("[data-filter]").forEach(item=>item.classList.toggle("selected",item.dataset.filter===filter));persist();renderChats();notify(next?"Conversation archived in preview.":"Conversation restored to inbox.");
 });
 $("pin-chat").addEventListener("click",()=>{const chat=currentChat();if(!chat)return;chat.pinned=!chat.pinned;persist();renderChats();notify(chat.pinned?"Conversation pinned.":"Conversation unpinned.");});
 $("chat-details").addEventListener("click",()=>{
@@ -274,10 +279,18 @@ $("chat-details").addEventListener("click",()=>{
 $("attach-demo").addEventListener("click",()=>showInfo("Attachments","The backend currently has no verified attachment-message endpoint. Photo and file sharing remain a separate foundation; this control will not pretend to upload files."));
 $("new-chat").addEventListener("click",()=>setView("contacts"));
 $("people-search").addEventListener("submit",event=>{event.preventDefault();renderContacts($("people-query").value);});
-$("people-results").addEventListener("click",event=>{
+$("people-results").addEventListener("click",async event=>{
   const button=event.target.closest("[data-start]");if(!button)return;
-  const id=button.dataset.start;let chat=state.chats.find(item=>item.person===id);
-  if(!chat){chat={id,person:id,time:"Now",preview:"New conversation",unread:false,archived:false,pinned:false,messages:[]};state.chats.unshift(chat);}
+  const target=button.dataset.start;
+  if(serverMode()){
+    button.disabled=true;
+    try{const result=await serverCall("/conversations",{username:target},"POST");await refreshServerConversations();filter="inbox";document.querySelectorAll("[data-filter]").forEach(item=>item.classList.toggle("selected",item.dataset.filter==="inbox"));await openChat(result.conversation_id);setView("chats");}
+    catch(error){notify(error.message||"Conversation could not be started.");}
+    finally{button.disabled=false;}
+    return;
+  }
+  const id=target;let chat=state.chats.find(item=>item.person===id);
+  if(!chat){chat={id,person:id,time:"Now",preview:"New conversation",unread:0,archived:false,pinned:false,messages:[]};state.chats.unshift(chat);}
   filter="inbox";document.querySelectorAll("[data-filter]").forEach(item=>item.classList.toggle("selected",item.dataset.filter==="inbox"));persist();openChat(chat.id);
 });
 $("display-name").value=state.profile.name||"Shiva";$("bio").value=state.profile.bio||"";$("profile-avatar").textContent=initials(state.profile.name||"Shiva");document.querySelector(".mini-user strong").textContent=state.profile.name||"Shiva";
