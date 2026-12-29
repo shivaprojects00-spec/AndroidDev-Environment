@@ -5,6 +5,7 @@ from datetime import datetime, timezone, timedelta
 import secrets
 
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import and_, delete, func, inspect, or_, select, text
 from sqlalchemy.exc import IntegrityError
@@ -107,6 +108,7 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="FIXER API", description="Account and messaging API for FIXER.", version="0.2.0", lifespan=lifespan)
+app.add_middleware(CORSMiddleware, allow_origins=["https://fixer-preview.onrender.com"], allow_credentials=False, allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"], allow_headers=["Authorization", "Content-Type"])
 bearer = HTTPBearer(auto_error=False)
 
 class ConnectionManager:
