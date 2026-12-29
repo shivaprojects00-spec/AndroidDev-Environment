@@ -197,6 +197,45 @@ def test_conversation_message_idempotency_and_membership_privacy():
     assert client.get(f"/conversations/{conversation_id}/messages", headers=eve).status_code == 404
 
 
+
+def test_inbox_unread_count_reactions_and_stable_history_cursor():
+    _, alice = register("InboxAlice")
+    _, bob = register("InboxBob")
+    conversation = client.post("/conversations", json={"username": "InboxBob"}, headers=alice)
+    conversation_id = conversation.json()["conversation_id"]
+    first = client.post(f"/conversations/{conversation_id}/messages",
+        json={"client_message_id": "inbox-message-0001", "body": "First"}, headers=alice).json()["message"]
+    second = client.post(f"/conversations/{conversation_id}/messages",
+        json={"client_message_id": "inbox-message-0002", "body": "Second"}, headers=alice).json()["message"]
+    assert client.post(f"/messages/{first['id']}/reactions", json={"emoji": "👍"}, headers=bob).status_code == 200
+
+    inbox = client.get("/conversations", headers=bob).json()["conversations"]
+    entry = next(item for item in inbox if item["conversation_id"] == conversation_id)
+    assert entry["unread_count"] == 2
+    assert entry["archived"] is False
+
+    page = client.get(f"/conversations/{conversation_id}/messages?limit=1", headers=bob).json()
+    assert len(page["messages"]) == 1
+    assert page["messages"][0]["id"] == second["id"]
+    assert page["has_more"] is True
+    older = client.get(
+        f"/conversations/{conversation_id}/messages?limit=1&before_id={page['messages'][0]['id']}",
+        headers=bob,
+    ).json()
+    assert [item["id"] for item in older["messages"]] == [first["id"]]
+    assert older["messages"][0]["reactions"] == [{"user_id": client.get("/users/me/profile", headers=bob).json()["id"], "emoji": "👍"}]
+
+    assert client.post(f"/messages/{first['id']}/read", headers=bob).status_code == 200
+    assert client.post(f"/messages/{second['id']}/read", headers=bob).status_code == 200
+    refreshed = client.get("/conversations", headers=bob).json()["conversations"]
+    entry = next(item for item in refreshed if item["conversation_id"] == conversation_id)
+    assert entry["unread_count"] == 0
+
+    assert client.post(f"/conversations/{conversation_id}/archive", headers=bob).status_code == 200
+    archived = client.get("/conversations?archived=true", headers=bob).json()["conversations"]
+    assert any(item["conversation_id"] == conversation_id and item["archived"] for item in archived)
+
+
 def test_block_report_and_blocked_messaging():
     _, carol = register("Carol")
     david, david_headers = register("David")
