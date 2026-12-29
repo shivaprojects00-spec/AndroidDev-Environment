@@ -648,3 +648,46 @@ def test_conversation_archive_is_private_and_can_be_restored():
     assert restored.status_code == 200
     assert any(item["conversation_id"] == conversation_id for item in client.get("/conversations", headers=alice).json()["conversations"])
     assert client.get("/conversations?archived=true", headers=alice).json()["conversations"] == []
+
+
+def test_multiple_password_accounts_share_one_android_device_without_session_leakage():
+    phone = "+919000000111"
+    device_key = ec.generate_private_key(ec.SECP256R1())
+    accounts = [
+        ("SharedDeviceOne", "shared-device-one@example.test"),
+        ("SharedDeviceTwo", "shared-device-two@example.test"),
+        ("SharedDeviceThree", "shared-device-three@example.test"),
+    ]
+    created_accounts = []
+    for username, email in accounts:
+        public_key = public_key_text(device_key)
+        challenge_response = client.post("/auth/challenge/register", json={
+            "username": username,
+            "public_key": public_key,
+        })
+        assert challenge_response.status_code == 200, challenge_response.text
+        challenge = challenge_response.json()
+        signature = device_key.sign(
+            challenge["challenge"].encode(), ec.ECDSA(hashes.SHA256())
+        )
+        created = client.post("/auth/register-account", json={
+            "challenge_id": challenge["challenge_id"],
+            "signature": base64.b64encode(signature).decode("ascii"),
+            "phone_number": phone,
+            "email": email,
+            "password": "shared-device-password-123!",
+        })
+        assert created.status_code == 201, created.text
+        created_accounts.append((username, created.json()["user"]["id"]))
+
+    assert len({user_id for _, user_id in created_accounts}) == 3
+
+    for username, _ in created_accounts:
+        signed_in = password_login(
+            username, "shared-device-password-123!", device_key
+        )
+        assert signed_in.status_code == 200, signed_in.text
+        headers = {"Authorization": "Bearer " + signed_in.json()["access_token"]}
+        profile = client.get("/users/me/profile", headers=headers)
+        assert profile.status_code == 200, profile.text
+        assert profile.json()["profile"]["username"] == username
