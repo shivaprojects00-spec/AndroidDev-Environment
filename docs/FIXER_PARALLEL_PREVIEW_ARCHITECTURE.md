@@ -5,7 +5,9 @@
 - Production Android source and the current production Render API remain unchanged during preview work.
 - `safety/fixer-production-snapshot-2026-12-29` is the Git source snapshot at the pre-preview commit.
 - `preview/fixer-isolated-foundation` is the only branch for preview changes.
-- Preview API: `https://fixer-preview-api.onrender.com`.
+- Preview API: `https://fixer-preview-api.onrender.com` (Render service `srv-dcpjhv4s728c73cdedf0`, live, manual deploy only).
+- Browser preview: `https://fixer-preview.onrender.com` (Render static site `srv-dcpjiot9fdbs73c1naag`, live, manual deploy only).
+- Preview API health endpoint has returned HTTP 200 from Render health checks; its separate Neon schema was initialized successfully.
 - Preview database: separate Neon project `fixer-preview-isolated`, branch `preview`, database `fixer_preview`.
 - Production databases remain the two existing Neon projects and are not connected to the preview service.
 - No APK/AAB is to be built, uploaded, or committed during preview development.
@@ -62,7 +64,9 @@ The existing production API and the preview API are on Render's Free plan. Free 
 ## Current safety baseline
 
 - Production Render API is left untouched, with auto-deploy disabled.
-- Production Render secret values were not read or copied.
+- Production Render secret values were not read or copied. Only environment-variable names were audited.
+- The GitHub repository is currently public; no secret or key files were found in the tracked path inventory. `.env` and signing-key files are ignored. Repository visibility could not be changed with the available GitHub connection.
+- Neon Free does not support protected branches; the attempt was rejected by the plan. Manual snapshots remain available.
 - Production Neon data has manual safety snapshots dated 2026-12-29.
 - Preview database is newly provisioned and starts empty.
 - Preview API has its own database and a separate JWT signing secret.
