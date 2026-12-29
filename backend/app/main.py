@@ -688,8 +688,10 @@ def create_conversation(payload: ConversationCreateIn, me: User = Depends(curren
 def list_conversations(archived: bool = Query(default=False), me: User = Depends(current_user), db: Session = Depends(get_db)):
     memberships = db.scalars(select(ConversationMember).where(ConversationMember.user_id == me.id)).all()
     results = []
+    now = datetime.now(timezone.utc)
     for membership in memberships:
-        if archived != (membership.archived_at is not None):
+        is_archived = membership.archived_at is not None
+        if archived != is_archived:
             continue
         conversation = db.get(Conversation, membership.conversation_id)
         if conversation is None:
@@ -697,18 +699,31 @@ def list_conversations(archived: bool = Query(default=False), me: User = Depends
         peers = db.scalars(select(User).join(ConversationMember, ConversationMember.user_id == User.id)
             .where(ConversationMember.conversation_id == conversation.id, User.id != me.id)).all()
         latest = None
+        unread_count = 0
         storage_available = True
         try:
             with shard_session(conversation.storage_shard) as shard_db:
                 latest = shard_db.scalar(select(Message).where(Message.conversation_id == conversation.id,
-                    Message.expires_at > datetime.now(timezone.utc))
-                    .order_by(Message.created_at.desc()).limit(1))
+                    Message.expires_at > now)
+                    .order_by(Message.created_at.desc(), Message.id.desc()).limit(1))
+                unread_count = shard_db.scalar(select(func.count(Message.id)).where(
+                    Message.conversation_id == conversation.id,
+                    Message.sender_user_id != me.id,
+                    Message.read_at.is_(None),
+                    Message.expires_at > now,
+                )) or 0
         except Exception:
             storage_available = False
         results.append({"conversation_id": conversation.id,
-            "participants": [{"id": u.id, "username": u.username} for u in peers],
+            "participants": [{"id": u.id, "username": u.username, "display_name": u.display_name or ""} for u in peers],
             "last_message": None if latest is None else serialize_message(latest),
+            "unread_count": int(unread_count),
+            "archived": is_archived,
             "storage_available": storage_available})
+    results.sort(key=lambda item: (
+        item["last_message"]["created_at"] if item["last_message"] else "",
+        item["conversation_id"],
+    ), reverse=True)
     return {"conversations": results}
 
 
@@ -807,24 +822,53 @@ async def send_message(conversation_id: str, payload: MessageCreateIn, backgroun
 
 
 @app.get("/conversations/{conversation_id}/messages")
-def get_messages(conversation_id: str, before: str | None = None,
+def get_messages(conversation_id: str, before: str | None = None, before_id: str | None = None,
     limit: int = Query(default=50, ge=1, le=100), me: User = Depends(current_user), db: Session = Depends(get_db)):
     conversation = db.get(Conversation, conversation_id)
     if conversation is None:
         raise HTTPException(status_code=404, detail="Conversation not found")
     member_or_404(db, conversation_id, me.id)
-    query = select(Message).where(Message.conversation_id == conversation_id,
-        Message.expires_at > datetime.now(timezone.utc))
-    if before:
-        try:
-            cursor = datetime.fromisoformat(before)
-        except ValueError:
-            raise HTTPException(status_code=400, detail="Invalid before timestamp")
-        query = query.where(Message.created_at < cursor)
+    now = datetime.now(timezone.utc)
+    query = select(Message).where(Message.conversation_id == conversation_id, Message.expires_at > now)
     try:
         with shard_session(conversation.storage_shard) as shard_db:
-            rows = shard_db.scalars(query.order_by(Message.created_at.desc()).limit(limit)).all()
-            return {"messages": [serialize_message(row) for row in reversed(rows)]}
+            if before_id:
+                cursor_message = shard_db.get(Message, before_id)
+                if cursor_message is None or cursor_message.conversation_id != conversation_id:
+                    raise HTTPException(status_code=400, detail="Invalid message cursor")
+                from sqlalchemy import tuple_
+                query = query.where(tuple_(Message.created_at, Message.id) <
+                                    tuple_(cursor_message.created_at, cursor_message.id))
+            elif before:
+                try:
+                    cursor = datetime.fromisoformat(before)
+                except ValueError:
+                    raise HTTPException(status_code=400, detail="Invalid before timestamp")
+                query = query.where(Message.created_at < cursor)
+            rows = shard_db.scalars(query.order_by(Message.created_at.desc(), Message.id.desc()).limit(limit + 1)).all()
+            has_more = len(rows) > limit
+            page = rows[:limit]
+            page.reverse()
+            reaction_rows = shard_db.scalars(select(MessageReaction).where(
+                MessageReaction.message_id.in_([row.id for row in page])
+            )).all() if page else []
+            reactions_by_message = {}
+            for reaction in reaction_rows:
+                reactions_by_message.setdefault(reaction.message_id, []).append({
+                    "user_id": reaction.user_id, "emoji": reaction.emoji
+                })
+            serialized = []
+            for row in page:
+                item = serialize_message(row)
+                item["reactions"] = reactions_by_message.get(row.id, [])
+                serialized.append(item)
+            return {
+                "messages": serialized,
+                "has_more": has_more,
+                "next_cursor": page[0].id if has_more and page else None,
+            }
+    except HTTPException:
+        raise
     except Exception:
         raise HTTPException(status_code=503, detail="This conversation's storage shard is temporarily unavailable")
 
