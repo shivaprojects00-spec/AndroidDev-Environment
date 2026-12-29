@@ -28,8 +28,15 @@ const nowLabel = () => new Date().toLocaleTimeString([], {hour:"2-digit",minute:
 const makeId = () => globalThis.crypto?.randomUUID?.() || "local_"+Date.now().toString(36)+"_"+Math.random().toString(36).slice(2,9);
 const escapeHtml = value => String(value).replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
 const clone = value => JSON.parse(JSON.stringify(value));
+const API_BASE = "https://fixer-preview-api.onrender.com";
+const ACCOUNT_SESSIONS_KEY = "fixer.preview.accounts.v1";
+const ACTIVE_ACCOUNT_KEY = "fixer.preview.active-account.v1";
+function readAccountSessions(){try{return JSON.parse(sessionStorage.getItem(ACCOUNT_SESSIONS_KEY)||"[]").filter(x=>x&&x.user&&x.user.id&&x.access_token);}catch(_){return [];}}
+function activeAccount(){const id=sessionStorage.getItem(ACTIVE_ACCOUNT_KEY);return readAccountSessions().find(x=>x.user.id===id)||null;}
+function accountStateKey(){const account=activeAccount();return account?STORAGE_KEY+".account."+account.user.id:STORAGE_KEY;}
+function blankAccountState(username){return {chats:[],profile:{name:username||"FIXER user",bio:""},theme:"Classic",privacy:{photo:true,about:true,receipts:true},drafts:{},activity:[],notifications:{messages:true,badges:true,sound:false,quiet:false}};}
 let state = loadState();
-let activeId = state.activeId || "aarav";
+let activeId = state.activeId || "";
 let filter = "inbox";
 let view = "chats";
 let authMode = "login";
@@ -39,8 +46,8 @@ let typingTimer = null;
 
 function loadState(){
   try{
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if(!saved) return {chats:clone(seedChats),profile:{name:"Shiva",bio:"Here to make things right, one conversation at a time."},theme:"Classic",privacy:{photo:true,about:true,receipts:true},drafts:{},activity:[],notifications:{messages:true,badges:true,sound:false,quiet:false}};
+    const saved = localStorage.getItem(accountStateKey());
+    if(!saved) return activeAccount()?blankAccountState(activeAccount().user.username):{chats:clone(seedChats),profile:{name:"Shiva",bio:"Here to make things right, one conversation at a time."},theme:"Classic",privacy:{photo:true,about:true,receipts:true},drafts:{},activity:[],notifications:{messages:true,badges:true,sound:false,quiet:false}};
     const parsed = JSON.parse(saved);
     if(!Array.isArray(parsed.chats) || !parsed.profile) throw new Error("Invalid preview state");
     return {...parsed,chats:parsed.chats,privacy:parsed.privacy||{photo:true,about:true,receipts:true},drafts:parsed.drafts||{},activity:parsed.activity||[],notifications:parsed.notifications||{messages:true,badges:true,sound:false,quiet:false}};
@@ -50,7 +57,7 @@ function loadState(){
   }
 }
 function persist(){
-  try{localStorage.setItem(STORAGE_KEY,JSON.stringify({...state,activeId}));updateStorageMeter();}
+  try{localStorage.setItem(accountStateKey(),JSON.stringify({...state,activeId}));updateStorageMeter();}
   catch(error){notify("Browser storage is full. Export or clear preview data.");console.error("Preview persistence failed:",error);}
 }
 function notify(message){
@@ -162,12 +169,25 @@ function renderContacts(query){
 function showInfo(title,body){
   $("info-title").textContent=title;$("info-body").textContent=body;$("info-dialog").showModal();
 }
+
+function base64Encode(bytes){let binary="";for(const byte of new Uint8Array(bytes))binary+=String.fromCharCode(byte);return btoa(binary);}
+function derInteger(bytes){let value=Array.from(bytes);while(value.length>1&&value[0]===0)value.shift();if(value[0]&128)value.unshift(0);return [2,value.length,...value];}
+function rawEcdsaToDer(raw){const bytes=new Uint8Array(raw);if(bytes.length!==64)throw new Error("Unexpected device signature format");const body=[...derInteger(bytes.slice(0,32)),...derInteger(bytes.slice(32))];return new Uint8Array([48,body.length,...body]);}
+async function createDeviceProof(){const pair=await crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},true,["sign","verify"]);const publicKey=base64Encode(await crypto.subtle.exportKey("spki",pair.publicKey));return {public_key:publicKey,sign:async message=>base64Encode(rawEcdsaToDer(await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},pair.privateKey,new TextEncoder().encode(message))))};}
+async function apiRequest(path,body,token){const response=await fetch(API_BASE+path,{method:body?"POST":"GET",headers:{...(body?{"Content-Type":"application/json"}:{}),...(token?{Authorization:"Bearer "+token}:{})},body:body?JSON.stringify(body):undefined,mode:"cors",credentials:"omit"});let data={};try{data=await response.json();}catch(_){}if(!response.ok)throw new Error(typeof data.detail==="string"?data.detail:"Server request failed ("+response.status+")");return data;}
+function saveAccountSession(result){const account={user:result.user,access_token:result.access_token};const sessions=readAccountSessions().filter(x=>x.user.id!==account.user.id);sessions.unshift(account);sessionStorage.setItem(ACCOUNT_SESSIONS_KEY,JSON.stringify(sessions.slice(0,3)));sessionStorage.setItem(ACTIVE_ACCOUNT_KEY,account.user.id);return account;}
+function syncAccountUI(){const account=activeAccount();const name=account?.user.username||"Preview guest";const initial=(name[0]||"F").toUpperCase();document.querySelectorAll(".mini-user strong").forEach(el=>el.textContent=name);document.querySelectorAll(".mini-user small").forEach(el=>el.textContent=account?"@"+name:"Sample workspace");document.querySelectorAll(".avatar-me").forEach(el=>el.textContent=initial);const profileInputs=$("profile-form")?.querySelectorAll("input");if(profileInputs?.length>1)profileInputs[1].value=account?"@"+name:"@shiva_demo";if($("display-name"))$("display-name").value=state.profile.name||name;}
+function switchToAccount(id){const account=readAccountSessions().find(x=>x.user.id===id);if(!account)return;sessionStorage.setItem(ACTIVE_ACCOUNT_KEY,id);state=loadState();activeId=state.activeId||"";replyTo=null;syncAccountUI();renderChats();renderActivity();updateStorageMeter();$("switcher-dialog")?.close();notify("Switched to @"+account.user.username);}
+function ensureSwitcherDialog(){if($("switcher-dialog"))return;const dialog=document.createElement("dialog");dialog.id="switcher-dialog";dialog.className="modal compact-modal";dialog.innerHTML='<form method="dialog" class="modal-close"><button aria-label="Close">×</button></form><div class="eyebrow">ACCOUNT SWITCHER</div><h2>Your accounts</h2><p class="modal-subtitle">Switch between up to three accounts in this browser tab.</p><div id="switcher-list" class="switcher-list"></div><button type="button" class="primary-btn full-btn" id="switcher-add">＋ Add another account</button><button type="button" class="text-btn full-btn" id="switcher-signout">Sign out this account</button>';document.body.appendChild(dialog);$("switcher-add").addEventListener("click",()=>{dialog.close();openAuth("login");});$("switcher-signout").addEventListener("click",()=>{const current=activeAccount();if(!current)return;const sessions=readAccountSessions().filter(x=>x.user.id!==current.user.id);sessionStorage.setItem(ACCOUNT_SESSIONS_KEY,JSON.stringify(sessions));if(sessions.length){sessionStorage.setItem(ACTIVE_ACCOUNT_KEY,sessions[0].user.id);state=loadState();activeId=state.activeId||"";}else{sessionStorage.removeItem(ACTIVE_ACCOUNT_KEY);state=loadState();activeId=state.activeId||"";}syncAccountUI();renderChats();renderActivity();dialog.close();notify("Signed out of this account.");});}
+function openSwitcher(){ensureSwitcherDialog();const list=$("switcher-list");const sessions=readAccountSessions();const current=activeAccount();list.innerHTML=sessions.length?sessions.map(a=>'<button type="button" class="switcher-account '+(a.user.id===current?.user.id?'current':'')+'" data-switch-account="'+escapeHtml(a.user.id)+'"><span class="switcher-avatar">'+escapeHtml((a.user.username[0]||"F").toUpperCase())+'</span><span><b>@'+escapeHtml(a.user.username)+'</b><small>'+(a.user.id===current?.user.id?'Active account':'Tap to switch')+'</small></span><span class="switcher-check">'+(a.user.id===current?.user.id?'✓':'')+'</span></button>').join(""):'<div class="hint-card">No signed-in accounts yet. Create or log in to add one.</div>';list.querySelectorAll("[data-switch-account]").forEach(button=>button.addEventListener("click",()=>switchToAccount(button.dataset.switchAccount)));$("switcher-signout").disabled=!current;$("switcher-dialog").showModal();}
+async function submitAuth(event){event.preventDefault();const submit=$("auth-submit");const inputs=[...$("auth-fields").querySelectorAll("input")];const values=inputs.map(x=>x.value.trim());submit.disabled=true;submit.textContent="Connecting…";try{if(authMode==="register"){const [phone,username,email,password]=values;const device=await createDeviceProof();const challenge=await apiRequest("/auth/challenge/register",{username,public_key:device.public_key});const signature=await device.sign(challenge.challenge);const result=await apiRequest("/auth/register-account",{challenge_id:challenge.challenge_id,signature,phone_number:phone,email,password});const account=saveAccountSession(result);state=blankAccountState(account.user.username);activeId="";persist();syncAccountUI();$("auth-dialog").close();renderChats();notify("Account created: @"+account.user.username);addActivity("Account created","Your account is connected to the isolated preview server.");}else if(authMode==="login"){const [identifier,password]=values;const device=await createDeviceProof();const challenge=await apiRequest("/auth/password-challenge",{identifier,public_key:device.public_key});const signature=await device.sign(challenge.challenge);const result=await apiRequest("/auth/password-login",{challenge_id:challenge.challenge_id,signature,password});const account=saveAccountSession(result);state=loadState();activeId=state.activeId||"";syncAccountUI();$("auth-dialog").close();renderChats();notify("Logged in: @"+account.user.username);addActivity("Account login","Signed in to the isolated preview account.");}else{const [identifier,recovery_key,new_password]=values;const result=await apiRequest("/auth/forgot-password",{identifier,recovery_key,new_password});$("auth-dialog").close();showInfo("Password reset complete","New recovery key (save it securely): "+result.recovery_key);}}catch(error){notify(error.message||"Account request failed.");}finally{submit.disabled=false;renderAuth();}}
+
 function openAuth(mode){authMode=mode;renderAuth();$("auth-dialog").showModal();}
 function renderAuth(){
   document.querySelectorAll(".auth-tab").forEach(b=>b.classList.toggle("active",b.dataset.auth===authMode));
   $("auth-title").textContent=({login:"Welcome back",register:"Create your account",forgot:"Reset your password"})[authMode];
   const fields=authMode==="login"?'<label>Phone number or username<input autocomplete="username" placeholder="Phone or username" required></label><label>Password<input type="password" autocomplete="current-password" placeholder="Your password" required></label>':authMode==="register"?'<label>Mobile number<input type="tel" autocomplete="tel" placeholder="+91 00000 00000" required></label><label>Username<input autocomplete="username" placeholder="Choose a unique username" required minlength="3"></label><label>Email address<input type="email" autocomplete="email" placeholder="you@example.com" required></label><label>Password<input type="password" autocomplete="new-password" placeholder="At least 10 characters" required minlength="10"></label>':'<label>Phone number or username<input placeholder="Your registered details" required></label><label>Recovery key<input autocomplete="off" placeholder="Enter recovery key" required></label><label>New password<input type="password" autocomplete="new-password" placeholder="Choose a new password" required minlength="10"></label>';
-  $("auth-fields").innerHTML=fields;$("auth-submit").textContent=authMode==="forgot"?"Preview reset flow":authMode==="register"?"Preview account creation":"Preview login";
+  $("auth-fields").innerHTML=fields;$("auth-submit").textContent=authMode==="forgot"?"Reset password":authMode==="register"?"Create account":"Log in";$("auth-dialog").querySelector(".modal-subtitle").textContent="Connect to the isolated FIXER preview account service.";$("auth-dialog").querySelector(".modal-foot").textContent="Credentials are sent only to the isolated preview API over HTTPS.";
 }
 function applyTheme(name){
   const themes={Classic:"#3568c8",Love:"#b76b8c",Ocean:"#287f9d",Forest:"#43866c",Midnight:"#5e68a8"};
@@ -276,12 +296,11 @@ document.querySelectorAll("[data-help]").forEach(button=>button.addEventListener
   showInfo(button.querySelector("b").textContent,topics[button.dataset.help]);
 }));
 $("auth-open").addEventListener("click",()=>openAuth("login"));
-$("account-menu").addEventListener("click",()=>openAuth("login"));
+
 document.querySelectorAll(".auth-tab").forEach(button=>button.addEventListener("click",()=>{authMode=button.dataset.auth;renderAuth();}));
-$("auth-form").addEventListener("submit",event=>{
-  event.preventDefault();$("auth-dialog").close();
-  notify("Account flow is visual-only; no credentials were sent or saved.");
-});
+$("auth-form").addEventListener("submit",submitAuth);
+$("account-menu").addEventListener("click",openSwitcher);
+syncAccountUI();
 window.addEventListener("online",flushLocalQueue);
 window.addEventListener("offline",setConnectionState);
 renderChats();renderActivity();setConnectionState();updateStorageMeter();
