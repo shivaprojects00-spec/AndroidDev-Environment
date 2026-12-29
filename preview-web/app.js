@@ -1,44 +1,275 @@
-const people=[
- {id:"aarav",name:"Aarav Mehta",username:"aarav_demo",initial:"A",tone:"avatar-person",bio:"A little patience can change a conversation."},
- {id:"maya",name:"Maya Kapoor",username:"maya_demo",initial:"M",tone:"avatar-purple",bio:"Choosing clarity and kindness."},
- {id:"riya",name:"Riya Sen",username:"riya_demo",initial:"R",tone:"avatar-rose",bio:"Here for honest conversations."}
+"use strict";
+
+const STORAGE_KEY = "fixer.preview.state.v2";
+const people = [
+  {id:"aarav",name:"Aarav Mehta",username:"aarav_demo",initial:"A",tone:"avatar-person",bio:"A little patience can change a conversation."},
+  {id:"maya",name:"Maya Kapoor",username:"maya_demo",initial:"M",tone:"avatar-purple",bio:"Choosing clarity and kindness."},
+  {id:"riya",name:"Riya Sen",username:"riya_demo",initial:"R",tone:"avatar-rose",bio:"Here for honest conversations."}
 ];
-let chats=[
- {id:"aarav",person:"aarav",time:"9:42",preview:"I think we can talk this through.",unread:true,archived:false,messages:[["them","Hey Shiva, do you have a minute?","9:31"],["me","Of course. I want to understand your side too.","9:34"],["them","I think we can talk this through.","9:42"]]},
- {id:"maya",person:"maya",time:"Yesterday",preview:"Thank you for listening.",unread:true,archived:false,messages:[["them","I needed some time to think.","Yesterday"],["me","Take your time. No pressure.","Yesterday"],["them","Thank you for listening.","Yesterday"]]},
- {id:"riya",person:"riya",time:"Mon",preview:"That means a lot.",unread:false,archived:false,messages:[["me","I appreciate you being honest.","Mon"],["them","That means a lot.","Mon"]]}
+const seedChats = [
+  {id:"aarav",person:"aarav",time:"9:42",preview:"I think we can talk this through.",unread:true,archived:false,pinned:false,messages:[
+    {id:"a1",from:"them",body:"Hey Shiva, do you have a minute?",time:"9:31",status:"read",reactions:["👋"]},
+    {id:"a2",from:"me",body:"Of course. I want to understand your side too.",time:"9:34",status:"read",reactions:[]},
+    {id:"a3",from:"them",body:"I think we can talk this through.",time:"9:42",status:"read",reactions:["🤝"]}
+  ]},
+  {id:"maya",person:"maya",time:"Yesterday",preview:"Thank you for listening.",unread:true,archived:false,pinned:false,messages:[
+    {id:"m1",from:"them",body:"I needed some time to think.",time:"Yesterday",status:"read",reactions:[]},
+    {id:"m2",from:"me",body:"Take your time. No pressure.",time:"Yesterday",status:"read",reactions:["💙"]},
+    {id:"m3",from:"them",body:"Thank you for listening.",time:"Yesterday",status:"read",reactions:[]}
+  ]},
+  {id:"riya",person:"riya",time:"Mon",preview:"That means a lot.",unread:false,archived:false,pinned:false,messages:[
+    {id:"r1",from:"me",body:"I appreciate you being honest.",time:"Mon",status:"read",reactions:[]},
+    {id:"r2",from:"them",body:"That means a lot.",time:"Mon",status:"read",reactions:["💛"]}
+  ]}
 ];
-let activeId="aarav",filter="inbox",view="chats",authMode="login",toastTimer;
-const $=id=>document.getElementById(id);
-const person=id=>people.find(p=>p.id===id);
-function notify(message){const t=$("toast");t.textContent=message;t.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove("show"),2400)}
-function initials(name){return (name.trim()[0]||"S").toUpperCase()}
-function setView(next){view=next;document.querySelectorAll(".view").forEach(v=>v.classList.toggle("active",v.id==="view-"+next));document.querySelectorAll(".nav-item").forEach(b=>b.classList.toggle("active",b.dataset.view===next));$("page-title").textContent=({chats:"Messages",contacts:"Find people",profile:"My profile",settings:"Settings"})[next];$("eyebrow").textContent=({chats:"YOUR SPACE",contacts:"CONNECT",profile:"YOUR IDENTITY",settings:"PREFERENCES"})[next];if(next==="chats")renderChats()}
-function renderChats(){const q=$("chat-filter").value.toLowerCase();const list=chats.filter(c=>c.archived===(filter==="archived")&&(person(c.person).name+" "+person(c.person).username+c.preview).toLowerCase().includes(q));$("conversation-list").innerHTML=list.map(c=>{const p=person(c.person);return '<button class="conversation-item '+(c.id===activeId?"selected":"")+'" data-chat="'+c.id+'"><div class="avatar '+p.tone+'">'+p.initial+'</div><div class="conversation-meta"><div class="conversation-topline"><strong>'+p.name+'</strong><time>'+c.time+'</time></div><span class="conversation-preview">'+escapeHtml(c.preview)+'</span></div>'+(c.unread?'<span class="unread-dot"></span>':'')+'</button>'}).join("");$("empty-list").classList.toggle("hidden",list.length>0);document.querySelectorAll("[data-chat]").forEach(b=>b.addEventListener("click",()=>openChat(b.dataset.chat)));$("nav-count").textContent=chats.filter(c=>!c.archived&&c.unread).length;renderActiveChat()}
-function renderActiveChat(){const c=chats.find(x=>x.id===activeId);if(!c)return;const p=person(c.person);$("active-name").textContent=p.name;$("active-avatar").textContent=p.initial;$("active-avatar").className="avatar "+p.tone;$("chat-context").innerHTML='<span>✦</span> A calm space to talk things through.';$("archive-chat").title=c.archived?"Restore to inbox":"Archive conversation";$("archive-chat").textContent=c.archived?"↶":"▱";$("message-stream").innerHTML=c.messages.map(m=>'<div class="message-row '+(m[0]==="me"?"mine":"")+'">'+(m[0]==="them"?'<div class="avatar message-avatar '+p.tone+'">'+p.initial+'</div>':'')+'<div class="bubble-wrap"><div class="bubble">'+escapeHtml(m[1])+'</div><div class="message-time">'+m[2]+(m[0]==="me"?" · Sent":"")+'</div></div></div>').join("");$("message-stream").scrollTop=$("message-stream").scrollHeight}
-function openChat(id){activeId=id;const c=chats.find(x=>x.id===id);if(c)c.unread=false;setView("chats");renderChats()}
-function escapeHtml(s){return String(s).replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]))}
-document.querySelectorAll(".nav-item").forEach(b=>b.addEventListener("click",()=>setView(b.dataset.view)));
-document.querySelectorAll("[data-go]").forEach(b=>b.addEventListener("click",()=>setView(b.dataset.go)));
-document.querySelectorAll("[data-filter]").forEach(b=>b.addEventListener("click",()=>{filter=b.dataset.filter;document.querySelectorAll("[data-filter]").forEach(x=>x.classList.toggle("selected",x===b));renderChats()}));
+const $ = id => document.getElementById(id);
+const person = id => people.find(p=>p.id===id);
+const nowLabel = () => new Date().toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"});
+const makeId = () => globalThis.crypto?.randomUUID?.() || "local_"+Date.now().toString(36)+"_"+Math.random().toString(36).slice(2,9);
+const escapeHtml = value => String(value).replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+const clone = value => JSON.parse(JSON.stringify(value));
+let state = loadState();
+let activeId = state.activeId || "aarav";
+let filter = "inbox";
+let view = "chats";
+let authMode = "login";
+let replyTo = null;
+let toastTimer = null;
+let typingTimer = null;
+
+function loadState(){
+  try{
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if(!saved) return {chats:clone(seedChats),profile:{name:"Shiva",bio:"Here to make things right, one conversation at a time."},theme:"Classic",privacy:{photo:true,about:true,receipts:true},drafts:{},activity:[]};
+    const parsed = JSON.parse(saved);
+    if(!Array.isArray(parsed.chats) || !parsed.profile) throw new Error("Invalid preview state");
+    return {...parsed,chats:parsed.chats,privacy:parsed.privacy||{photo:true,about:true,receipts:true},drafts:parsed.drafts||{},activity:parsed.activity||[]};
+  }catch(error){
+    console.warn("FIXER preview state reset:",error);
+    return {chats:clone(seedChats),profile:{name:"Shiva",bio:"Here to make things right, one conversation at a time."},theme:"Classic",privacy:{photo:true,about:true,receipts:true},drafts:{},activity:[]};
+  }
+}
+function persist(){
+  try{localStorage.setItem(STORAGE_KEY,JSON.stringify({...state,activeId}));updateStorageMeter();}
+  catch(error){notify("Browser storage is full. Export or clear preview data.");console.error("Preview persistence failed:",error);}
+}
+function notify(message){
+  const toast=$("toast");if(!toast)return;
+  toast.textContent=message;toast.classList.add("show");clearTimeout(toastTimer);
+  toastTimer=setTimeout(()=>toast.classList.remove("show"),2600);
+}
+function addActivity(title,detail){
+  state.activity.unshift({id:makeId(),title,detail,time:new Date().toLocaleString()});
+  state.activity=state.activity.slice(0,30);persist();renderActivity();
+}
+function initials(name){return (name.trim()[0]||"S").toUpperCase();}
+function currentChat(){return state.chats.find(c=>c.id===activeId)||null;}
+function setView(next){
+  const allowed=["chats","contacts","profile","settings","activity","security","storage","help"];
+  if(!allowed.includes(next))return;
+  view=next;
+  document.querySelectorAll(".view").forEach(el=>el.classList.toggle("active",el.id==="view-"+next));
+  document.querySelectorAll(".nav-item").forEach(el=>el.classList.toggle("active",el.dataset.view===next));
+  const titles={chats:["Messages","YOUR SPACE"],contacts:["Find people","CONNECT"],profile:["My profile","YOUR IDENTITY"],settings:["Settings","PREFERENCES"],activity:["Activity","UPDATES"],security:["Security","ACCOUNT PROTECTION"],storage:["Storage & data","DATA CONTROL"],help:["Help centre","SUPPORT"]};
+  $("page-title").textContent=titles[next][0];$("eyebrow").textContent=titles[next][1];
+  if(next==="chats")renderChats();
+  if(next==="activity")renderActivity();
+  if(next==="storage")updateStorageMeter();
+}
+function renderChats(){
+  const query=$("chat-filter").value.trim().toLowerCase();
+  const list=state.chats.filter(c=>c.archived===(filter==="archived")&&((person(c.person)?.name||"")+" "+(person(c.person)?.username||"")+" "+c.preview).toLowerCase().includes(query))
+    .sort((a,b)=>Number(Boolean(b.pinned))-Number(Boolean(a.pinned)));
+  $("conversation-list").innerHTML=list.map(c=>{
+    const p=person(c.person);if(!p)return "";
+    return '<button class="conversation-item '+(c.id===activeId?"selected":"")+'" data-chat="'+escapeHtml(c.id)+'"><div class="avatar '+p.tone+'">'+p.initial+'</div><div class="conversation-meta"><div class="conversation-topline"><strong>'+escapeHtml(p.name)+'</strong><time>'+escapeHtml(c.time)+'</time></div><span class="conversation-preview">'+(c.pinned?"⌖ ":"")+escapeHtml(c.preview)+'</span></div>'+(c.unread?'<span class="unread-dot"></span>':'')+'</button>';
+  }).join("");
+  $("empty-list").classList.toggle("hidden",list.length>0);
+  $("nav-count").textContent=state.chats.filter(c=>!c.archived&&c.unread).length;
+  renderActiveChat();
+}
+function renderActiveChat(){
+  const chat=currentChat();if(!chat)return;
+  const p=person(chat.person);if(!p)return;
+  $("active-name").textContent=p.name;$("active-avatar").textContent=p.initial;$("active-avatar").className="avatar "+p.tone;
+  $("chat-context").innerHTML='<span>✦</span> A calm space to talk things through.';
+  $("archive-chat").title=chat.archived?"Restore to inbox":"Archive conversation";
+  $("archive-chat").textContent=chat.archived?"↶":"▱";
+  $("pin-chat").textContent=chat.pinned?"⌖":"⌗";$("pin-chat").title=chat.pinned?"Unpin conversation":"Pin conversation";
+  const search=$("message-search-query")?.value.trim().toLowerCase()||"";
+  const matches=chat.messages.filter(m=>!search||m.body.toLowerCase().includes(search));
+  $("message-search-count").textContent=search?matches.length+" match(es)":"";
+  $("message-stream").innerHTML=matches.map(m=>renderMessage(m,p)).join("")||'<div class="empty-search">No messages match this search.</div>';
+  $("message-stream").scrollTop=$("message-stream").scrollHeight;
+  $("message-input").value=state.drafts[chat.id]||"";
+  if(replyTo){$("reply-preview").classList.remove("hidden");$("reply-label").textContent="Replying to: "+replyTo.body.slice(0,90);}
+  else $("reply-preview").classList.add("hidden");
+}
+function renderMessage(message,p){
+  const mine=message.from==="me";
+  const reactions=(message.reactions||[]).map(emoji=>'<button class="reaction-chip" data-reaction="'+escapeHtml(message.id)+'" data-emoji="'+escapeHtml(emoji)+'">'+escapeHtml(emoji)+'</button>').join("");
+  const status=mine?({queued:" · Queued",sent:" · Sent",delivered:" · Delivered",read:" · Read"}[message.status]||""):"";
+  return '<article class="message-row '+(mine?"mine":"")+'" data-message="'+escapeHtml(message.id)+'">'+(!mine?'<div class="avatar message-avatar '+p.tone+'">'+p.initial+'</div>':'')+'<div class="bubble-wrap"><div class="bubble">'+(message.reply?'<div class="quoted-message">'+escapeHtml(message.reply)+'</div>':"")+escapeHtml(message.body)+(message.edited?' <span class="edited-tag">edited</span>':"")+'</div><div class="message-meta"><span class="message-time">'+escapeHtml(message.time)+status+'</span><div class="message-actions"><button title="Reply" data-action="reply" data-id="'+escapeHtml(message.id)+'">↩</button><button title="React" data-action="react" data-id="'+escapeHtml(message.id)+'">☺</button>'+(mine?'<button title="Edit" data-action="edit" data-id="'+escapeHtml(message.id)+'">✎</button><button title="Delete" data-action="delete" data-id="'+escapeHtml(message.id)+'">⌫</button>':"")+'<button title="Copy" data-action="copy" data-id="'+escapeHtml(message.id)+'">▢</button></div></div>'+(reactions?'<div class="reaction-list">'+reactions+'</div>':"")+'</div></article>';
+}
+function openChat(id){
+  const chat=state.chats.find(c=>c.id===id);if(!chat)return;
+  activeId=id;chat.unread=false;replyTo=null;persist();setView("chats");renderChats();
+}
+function updatePreview(chat,message){
+  chat.preview=message.body;chat.time=message.time;
+}
+function sendMessage(body){
+  const chat=currentChat();if(!chat)return;
+  const clean=body.trim();if(!clean)return;
+  const offline=typeof navigator!=="undefined"&&navigator.onLine===false;
+  const message={id:makeId(),from:"me",body:clean,time:nowLabel(),status:offline?"queued":"sent",reactions:[],reply:replyTo?.body||null};
+  chat.messages.push(message);updatePreview(chat,message);replyTo=null;state.drafts[chat.id]="";
+  persist();renderChats();notify(offline?"Message queued locally until connection returns.":"Preview message added.");
+  addActivity("Message "+(offline?"queued":"sent"),"To "+person(chat.person).name+": "+clean.slice(0,72));
+}
+function setConnectionState(){
+  const online=typeof navigator==="undefined"||navigator.onLine!==false;
+  $("connection-state").textContent=online?"Preview mode · local sample data":"Offline · local retry queue";
+  $("connection-state").classList.toggle("offline-state",!online);
+}
+function flushLocalQueue(){
+  if(typeof navigator!=="undefined"&&navigator.onLine===false)return;
+  let count=0;
+  state.chats.forEach(chat=>chat.messages.forEach(message=>{if(message.from==="me"&&message.status==="queued"){message.status="sent";count++;}}));
+  if(count){persist();renderChats();notify(count+" locally queued preview message(s) marked sent.");}
+  setConnectionState();
+}
+function renderActivity(){
+  const feed=$("activity-feed");if(!feed)return;
+  feed.innerHTML=state.activity.length?state.activity.map(a=>'<div class="activity-item"><span class="activity-mark">•</span><div><b>'+escapeHtml(a.title)+'</b><p>'+escapeHtml(a.detail)+'</p><small>'+escapeHtml(a.time)+'</small></div></div>').join(""):'<div class="hint-card">No activity yet. Send a preview message or change a setting to see updates here.</div>';
+}
+function updateStorageMeter(){
+  let bytes=0;try{bytes=new Blob([localStorage.getItem(STORAGE_KEY)||""]).size;}catch(_){}
+  const kb=bytes/1024;$("storage-size").textContent=kb.toFixed(1)+" KB";
+  $("storage-fill").style.width=Math.min(100,kb/512*100)+"%";
+}
+function renderContacts(query){
+  const q=query.trim().replace(/^@/,"").toLowerCase();
+  const found=q?people.filter(p=>p.username.includes(q)||p.name.toLowerCase().includes(q)):[];
+  $("people-results").innerHTML=found.length?found.map(p=>'<div class="person-result"><div class="avatar '+p.tone+'">'+p.initial+'</div><div class="person-result-copy"><b>'+escapeHtml(p.name)+'</b><small>@'+escapeHtml(p.username)+' · '+escapeHtml(p.bio)+'</small></div><button class="primary-btn" data-start="'+p.id+'">Message</button></div>').join(""):'<div class="hint-card">'+(q?"No sample account found. Try aarav_demo, maya_demo or riya_demo.":"Enter a username to search sample contacts.")+'</div>';
+}
+function showInfo(title,body){
+  $("info-title").textContent=title;$("info-body").textContent=body;$("info-dialog").showModal();
+}
+function openAuth(mode){authMode=mode;renderAuth();$("auth-dialog").showModal();}
+function renderAuth(){
+  document.querySelectorAll(".auth-tab").forEach(b=>b.classList.toggle("active",b.dataset.auth===authMode));
+  $("auth-title").textContent=({login:"Welcome back",register:"Create your account",forgot:"Reset your password"})[authMode];
+  const fields=authMode==="login"?'<label>Phone number or username<input autocomplete="username" placeholder="Phone or username" required></label><label>Password<input type="password" autocomplete="current-password" placeholder="Your password" required></label>':authMode==="register"?'<label>Mobile number<input type="tel" autocomplete="tel" placeholder="+91 00000 00000" required></label><label>Username<input autocomplete="username" placeholder="Choose a unique username" required minlength="3"></label><label>Email address<input type="email" autocomplete="email" placeholder="you@example.com" required></label><label>Password<input type="password" autocomplete="new-password" placeholder="At least 10 characters" required minlength="10"></label>':'<label>Phone number or username<input placeholder="Your registered details" required></label><label>Recovery key<input autocomplete="off" placeholder="Enter recovery key" required></label><label>New password<input type="password" autocomplete="new-password" placeholder="Choose a new password" required minlength="10"></label>';
+  $("auth-fields").innerHTML=fields;$("auth-submit").textContent=authMode==="forgot"?"Preview reset flow":authMode==="register"?"Preview account creation":"Preview login";
+}
+function applyTheme(name){
+  const themes={Classic:"#3568c8",Love:"#b76b8c",Ocean:"#287f9d",Forest:"#43866c",Midnight:"#5e68a8"};
+  document.documentElement.style.setProperty("--blue",themes[name]||themes.Classic);state.theme=name;persist();
+}
+function downloadJson(filename,data){
+  const blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"});
+  const url=URL.createObjectURL(blob);const link=document.createElement("a");
+  link.href=url;link.download=filename;document.body.appendChild(link);link.click();link.remove();URL.revokeObjectURL(url);
+}
+
+document.querySelectorAll(".nav-item").forEach(button=>button.addEventListener("click",()=>setView(button.dataset.view)));
+document.querySelectorAll("[data-go]").forEach(button=>button.addEventListener("click",()=>setView(button.dataset.go)));
+document.querySelectorAll("[data-filter]").forEach(button=>button.addEventListener("click",()=>{
+  filter=button.dataset.filter;document.querySelectorAll("[data-filter]").forEach(item=>item.classList.toggle("selected",item===button));renderChats();
+}));
 $("chat-filter").addEventListener("input",renderChats);
-$("message-form").addEventListener("submit",e=>{e.preventDefault();const input=$("message-input"),body=input.value.trim();if(!body)return;const c=chats.find(x=>x.id===activeId);if(!c)return;c.messages.push(["me",body,"Now"]);c.preview=body;c.time="Now";input.value="";renderChats();notify("Demo message sent in preview.")});
-$("archive-chat").addEventListener("click",()=>{const c=chats.find(x=>x.id===activeId);if(!c)return;c.archived=!c.archived;filter=c.archived?"archived":"inbox";document.querySelectorAll("[data-filter]").forEach(x=>x.classList.toggle("selected",x.dataset.filter===filter));renderChats();notify(c.archived?"Conversation archived.":"Conversation restored to inbox.")});
-$("chat-details").addEventListener("click",()=>showInfo("Conversation details","This is a sample conversation. Real account identity, encryption and server-side message data are not connected in this visual preview."));
-$("attach-demo").addEventListener("click",()=>showInfo("Attachment preview","File and photo sharing will be tested against the isolated preview backend in a later foundation."));
+$("message-form").addEventListener("submit",event=>{
+  event.preventDefault();const input=$("message-input");const body=input.value.trim();if(!body)return;
+  sendMessage(body);input.value="";
+});
+$("message-input").addEventListener("input",event=>{
+  const chat=currentChat();if(chat){state.drafts[chat.id]=event.target.value;persist();}
+  clearTimeout(typingTimer);$("typing-state").textContent="";typingTimer=setTimeout(()=>$("typing-state").textContent="",900);
+});
+$("message-stream").addEventListener("click",event=>{
+  const button=event.target.closest("[data-action],[data-reaction]");if(!button)return;
+  const chat=currentChat();if(!chat)return;
+  const id=button.dataset.id||button.dataset.reaction;const message=chat.messages.find(item=>item.id===id);if(!message)return;
+  if(button.dataset.reaction){const emoji=button.dataset.emoji;message.reactions=(message.reactions||[]).filter(item=>item!==emoji);persist();renderActiveChat();return;}
+  const action=button.dataset.action;
+  if(action==="reply"){replyTo={id:message.id,body:message.body};$("reply-preview").classList.remove("hidden");$("reply-label").textContent="Replying to: "+message.body.slice(0,90);$("message-input").focus();}
+  if(action==="react"){const emoji=prompt("Choose a reaction: 👍 ❤️ 😂 🙏 🤝");if(emoji){message.reactions=[...(message.reactions||[]),emoji.slice(0,8)];persist();renderActiveChat();}}
+  if(action==="edit"){
+    if(message.from!=="me")return;
+    const next=prompt("Edit message",message.body);if(next!==null&&next.trim()){message.body=next.trim();message.edited=true;updatePreview(chat,message);persist();renderChats();addActivity("Message edited","A preview message was edited.");}
+  }
+  if(action==="delete"){
+    if(message.from!=="me"||!confirm("Delete this preview message?"))return;
+    message.body="This message was deleted";message.deleted=true;message.reactions=[];persist();renderChats();addActivity("Message deleted","A preview message was deleted locally.");
+  }
+  if(action==="copy"){
+    const text=message.body;
+    if(navigator.clipboard?.writeText){navigator.clipboard.writeText(text).then(()=>notify("Message copied.")).catch(()=>showInfo("Copy unavailable","Clipboard access was blocked by the browser."));}
+    else showInfo("Copy unavailable","Clipboard access is not supported in this browser.");
+  }
+});
+$("cancel-reply").addEventListener("click",()=>{replyTo=null;$("reply-preview").classList.add("hidden");});
+$("search-in-chat").addEventListener("click",()=>{$("chat-search").classList.toggle("hidden");$("message-search-query").focus();});
+$("close-message-search").addEventListener("click",()=>{$("message-search-query").value="";$("chat-search").classList.add("hidden");renderActiveChat();});
+$("message-search-query").addEventListener("input",renderActiveChat);
+$("archive-chat").addEventListener("click",()=>{
+  const chat=currentChat();if(!chat)return;chat.archived=!chat.archived;filter=chat.archived?"archived":"inbox";
+  document.querySelectorAll("[data-filter]").forEach(item=>item.classList.toggle("selected",item.dataset.filter===filter));
+  persist();renderChats();notify(chat.archived?"Conversation archived in preview.":"Conversation restored to inbox.");
+});
+$("pin-chat").addEventListener("click",()=>{const chat=currentChat();if(!chat)return;chat.pinned=!chat.pinned;persist();renderChats();notify(chat.pinned?"Conversation pinned.":"Conversation unpinned.");});
+$("chat-details").addEventListener("click",()=>{
+  const chat=currentChat();if(!chat)return;const p=person(chat.person);
+  showInfo("Conversation details",p.name+" · @"+p.username+"\n"+chat.messages.length+" sample messages\nPinned: "+(chat.pinned?"Yes":"No")+"\nArchived: "+(chat.archived?"Yes":"No")+"\nAll data is local preview data.");
+});
+$("attach-demo").addEventListener("click",()=>showInfo("Attachments","The backend currently has no verified attachment-message endpoint. Photo and file sharing remain a separate foundation; this control will not pretend to upload files."));
 $("new-chat").addEventListener("click",()=>setView("contacts"));
-$("people-search").addEventListener("submit",e=>{e.preventDefault();const q=$("people-query").value.trim().replace(/^@/,"").toLowerCase();const found=people.filter(p=>p.username.includes(q)||p.name.toLowerCase().includes(q));$("people-results").innerHTML=found.length?found.map(p=>'<div class="person-result"><div class="avatar '+p.tone+'">'+p.initial+'</div><div class="person-result-copy"><b>'+p.name+'</b><small>@'+p.username+' · '+escapeHtml(p.bio)+'</small></div><button class="primary-btn" data-start="'+p.id+'">Message</button></div>').join(""):'<div class="hint-card">No sample account found. Try aarav_demo, maya_demo or riya_demo.</div>';document.querySelectorAll("[data-start]").forEach(b=>b.addEventListener("click",()=>{let c=chats.find(x=>x.person===b.dataset.start);if(!c){c={id:b.dataset.start,person:b.dataset.start,time:"Now",preview:"New conversation",unread:false,archived:false,messages:[["them","Hello! This is a new preview conversation.","Now"]]};chats.unshift(c)}filter="inbox";document.querySelectorAll("[data-filter]").forEach(x=>x.classList.toggle("selected",x.dataset.filter==="inbox"));openChat(c.id)}))});
-$("profile-form").addEventListener("submit",e=>{e.preventDefault();const name=$("display-name").value.trim();if(!name){notify("Please enter a display name.");return}$("profile-avatar").textContent=initials(name);document.querySelector(".mini-user strong").textContent=name;$("profile-status").textContent="Saved in this preview session.";notify("Profile preview updated.")});
-$("privacy-expand").addEventListener("click",()=>{$("privacy-panel").classList.toggle("hidden");$("privacy-expand").textContent=$("privacy-panel").classList.contains("hidden")?"Manage →":"Hide ↑"});
-$("theme-select").addEventListener("change",e=>{const themes={Classic:"#3568c8",Love:"#b76b8c",Ocean:"#287f9d",Forest:"#43866c",Midnight:"#5e68a8"};document.documentElement.style.setProperty("--blue",themes[e.target.value]);notify(e.target.value+" theme applied to preview.")});
-$("help-preview").addEventListener("click",()=>showInfo("Help and support","This preview is isolated from live accounts. Reported issues and support flows will be added to a later checkpoint."));
+$("people-search").addEventListener("submit",event=>{event.preventDefault();renderContacts($("people-query").value);});
+$("people-results").addEventListener("click",event=>{
+  const button=event.target.closest("[data-start]");if(!button)return;
+  const id=button.dataset.start;let chat=state.chats.find(item=>item.person===id);
+  if(!chat){chat={id,person:id,time:"Now",preview:"New conversation",unread:false,archived:false,pinned:false,messages:[]};state.chats.unshift(chat);}
+  filter="inbox";document.querySelectorAll("[data-filter]").forEach(item=>item.classList.toggle("selected",item.dataset.filter==="inbox"));persist();openChat(chat.id);
+});
+$("profile-form").addEventListener("submit",event=>{
+  event.preventDefault();const name=$("display-name").value.trim();if(!name){notify("Enter a display name.");return;}
+  state.profile.name=name;state.profile.bio=$("bio").value.trim();$("profile-avatar").textContent=initials(name);document.querySelector(".mini-user strong").textContent=name;
+  $("profile-status").textContent="Saved in this browser preview.";persist();addActivity("Profile updated","Display name or about text changed.");notify("Preview profile saved.");
+});
+$("privacy-expand").addEventListener("click",()=>{
+  $("privacy-panel").classList.toggle("hidden");$("privacy-expand").textContent=$("privacy-panel").classList.contains("hidden")?"Manage →":"Hide ↑";
+});
+document.querySelectorAll(".toggle-row input").forEach((input,index)=>{
+  const keys=["photo","about","receipts"];input.checked=state.privacy[keys[index]]!==false;
+  input.addEventListener("change",()=>{state.privacy[keys[index]]=input.checked;persist();addActivity("Privacy preference changed",keys[index]+" visibility is "+(input.checked?"on":"off")+".");notify("Preview privacy preference saved.");});
+});
+$("theme-select").value=state.theme||"Classic";applyTheme($("theme-select").value);
+$("theme-select").addEventListener("change",event=>{applyTheme(event.target.value);notify(event.target.value+" theme applied.");});
+$("help-preview").addEventListener("click",()=>setView("help"));
+$("sessions-info").addEventListener("click",()=>showInfo("Device sessions","This preview has no authenticated sessions. The production backend's device-key registration and signed login challenge need a separate live integration test."));
+$("blocked-info").addEventListener("click",()=>showInfo("Blocked accounts","Block and unblock endpoints exist in the backend. The preview will connect them after isolated API authentication is implemented."));
+$("export-preview").addEventListener("click",()=>{downloadJson("fixer-preview-data.json",{chats:state.chats,profile:state.profile,activity:state.activity,exported_at:new Date().toISOString()});notify("Preview data exported.");});
+$("clear-preview").addEventListener("click",()=>{
+  if(!confirm("Clear locally saved preview messages, profile and settings?"))return;
+  localStorage.removeItem(STORAGE_KEY);state=loadState();activeId="aarav";filter="inbox";replyTo=null;persist();renderChats();notify("Local preview data reset.");
+});
+document.querySelectorAll("[data-help]").forEach(button=>button.addEventListener("click",()=>{
+  const topics={
+    messages:"Use the controls below each message to reply, react, edit your own message, delete your own message or copy its text. Search filters the open conversation. Pin and archive act on the selected conversation.",
+    privacy:"This browser preview uses sample data only. It does not authenticate a real account, store data on the FIXER server or provide end-to-end encryption.",
+    offline:"When the browser reports offline, new sample messages receive a Queued state. When the browser reports online again, the local simulation marks them Sent. This is not a production delivery guarantee.",
+    feedback:"Use the browser preview feedback form in a later checkpoint. For now, record the exact screen and action that needs testing."
+  };
+  showInfo(button.querySelector("b").textContent,topics[button.dataset.help]);
+}));
 $("auth-open").addEventListener("click",()=>openAuth("login"));
 $("account-menu").addEventListener("click",()=>openAuth("login"));
-function openAuth(mode){authMode=mode;renderAuth();$("auth-dialog").showModal()}
-function renderAuth(){document.querySelectorAll(".auth-tab").forEach(b=>b.classList.toggle("active",b.dataset.auth===authMode));$("auth-title").textContent=({login:"Welcome back",register:"Create your account",forgot:"Reset your password"})[authMode];const fields=authMode==="login"?'<label>Phone number or username<input placeholder="Phone or username" required></label><label>Password<input type="password" placeholder="Your password" required></label>':authMode==="register"?'<label>Mobile number<input type="tel" placeholder="+91 00000 00000" required></label><label>Username<input placeholder="Choose a unique username" required></label><label>Email address<input type="email" placeholder="you@example.com" required></label><label>Password<input type="password" placeholder="At least 10 characters" required></label>':'<label>Phone number or username<input placeholder="Your registered details" required></label><label>Recovery key<input placeholder="Enter recovery key" required></label><label>New password<input type="password" placeholder="Choose a new password" required></label>';$("auth-fields").innerHTML=fields;$("auth-submit").textContent=authMode==="forgot"?"Preview reset flow":authMode==="register"?"Preview account creation":"Preview login"}
-document.querySelectorAll(".auth-tab").forEach(b=>b.addEventListener("click",()=>{authMode=b.dataset.auth;renderAuth()}));
-$("auth-form").addEventListener("submit",e=>{e.preventDefault();$("auth-dialog").close();notify("Account flow preview only — no data was submitted.")});
-function showInfo(title,body){$("info-title").textContent=title;$("info-body").textContent=body;$("info-dialog").showModal()}
-$("info-ok").addEventListener("click",()=>$("info-dialog").close());
-$("profile-avatar").textContent="S";
-renderChats();
+document.querySelectorAll(".auth-tab").forEach(button=>button.addEventListener("click",()=>{authMode=button.dataset.auth;renderAuth();}));
+$("auth-form").addEventListener("submit",event=>{
+  event.preventDefault();$("auth-dialog").close();
+  notify("Account flow is visual-only; no credentials were sent or saved.");
+});
+window.addEventListener("online",flushLocalQueue);
+window.addEventListener("offline",setConnectionState);
+renderChats();renderActivity();setConnectionState();updateStorageMeter();
