@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f8fb">
+  <title>FIXER — Interactive Preview</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="preview-banner"><span class="live-dot"></span> INTERACTIVE PREVIEW <span class="banner-sep">·</span> Sample data only — production is untouched</div>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand"><div class="brand-mark">F</div><div><strong>FIXER</strong><small>Make things right.</small></div></div>
+      <div class="workspace-label">WORKSPACE</div>
+      <nav class="primary-nav" aria-label="Main navigation">
+        <button class="nav-item active" data-view="chats"><span class="nav-icon">▤</span> Messages <span class="nav-count" id="nav-count">3</span></button>
+        <button class="nav-item" data-view="contacts"><span class="nav-icon">◎</span> Find people</button>
+        <button class="nav-item" data-view="profile"><span class="nav-icon">◉</span> My profile</button>
+        <button class="nav-item" data-view="settings"><span class="nav-icon">⚙</span> Settings</button>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="mini-profile"><div class="avatar avatar-me">S</div><div class="mini-user"><strong>Shiva</strong><small>@shiva_demo</small></div><button class="more-btn" id="account-menu" aria-label="Account options">···</button></div>
+        <div class="preview-note"><span class="note-icon">i</span><span>Preview workspace<br><b>Isolated test environment</b></span></div>
+      </div>
+    </aside>
+    <main class="main-panel">
+      <header class="topbar">
+        <div><div class="eyebrow" id="eyebrow">YOUR SPACE</div><h1 id="page-title">Messages</h1></div>
+        <div class="top-actions"><span class="secure-pill"><span>●</span> Private preview</span><button class="icon-btn" id="auth-open" title="Account preview">↗</button><div class="avatar avatar-me top-avatar">S</div></div>
+      </header>
+      <section class="view active" id="view-chats">
+        <div class="chat-layout">
+          <section class="chat-list-panel">
+            <div class="list-heading"><div><h2>Conversations</h2><p>Your recent messages</p></div><button class="square-btn" id="new-chat" title="New conversation">＋</button></div>
+            <label class="search-box"><span>⌕</span><input id="chat-filter" type="search" placeholder="Search conversations"></label>
+            <div class="filter-row"><button class="filter-chip selected" data-filter="inbox">Inbox</button><button class="filter-chip" data-filter="archived">Archived</button></div>
+            <div id="conversation-list" class="conversation-list"></div>
+            <div class="empty-search hidden" id="empty-list">No conversations found.</div>
+          </section>
+          <section class="conversation-panel" id="conversation-panel">
+            <div class="conversation-head"><div class="person-head"><div class="avatar avatar-person" id="active-avatar">A</div><div><strong id="active-name">Aarav Mehta</strong><small><span class="online-dot"></span> Preview contact</small></div></div><div class="conversation-tools"><button class="icon-btn" id="archive-chat" title="Archive conversation">▱</button><button class="icon-btn" id="chat-details" title="Conversation details">ⓘ</button></div></div>
+            <div class="chat-context" id="chat-context"><span>✦</span> A calm space to talk things through.</div>
+            <div class="message-stream" id="message-stream" aria-live="polite"></div>
+            <form class="composer" id="message-form"><button type="button" class="composer-plus" id="attach-demo" title="Attachment preview">＋</button><input id="message-input" autocomplete="off" placeholder="Write a message…" maxlength="1000" aria-label="Message"><button class="send-btn" type="submit">Send <span>↗</span></button></form>
+            <div class="composer-foot">Demo messages stay in this browser session only.</div>
+          </section>
+        </div>
+      </section>
+      <section class="view" id="view-contacts">
+        <div class="content-card">
+          <div class="section-intro"><div><div class="eyebrow">CONNECT</div><h2>Find people</h2><p>Search by a unique FIXER username.</p></div><div class="section-symbol">◎</div></div>
+          <form id="people-search" class="people-search"><span>⌕</span><input id="people-query" placeholder="Enter username, e.g. aarav_demo"><button class="primary-btn">Search</button></form>
+          <div id="people-results" class="people-results"><div class="hint-card">Try <b>aarav_demo</b>, <b>maya_demo</b> or <b>riya_demo</b> to preview search results.</div></div>
+        </div>
+      </section>
+      <section class="view" id="view-profile">
+        <div class="content-card profile-card">
+          <div class="section-intro"><div><div class="eyebrow">YOUR IDENTITY</div><h2>My profile</h2><p>Manage the details people see.</p></div><div class="section-symbol">◉</div></div>
+          <div class="profile-editor"><div class="profile-avatar-wrap"><div class="avatar avatar-large avatar-me" id="profile-avatar">S</div><span class="avatar-caption">Profile</span></div><form id="profile-form" class="profile-form"><label>Display name<input id="display-name" value="Shiva" maxlength="48"></label><label>Username<input value="@shiva_demo" disabled></label><label>About<textarea id="bio" maxlength="160" rows="3">Here to make things right, one conversation at a time.</textarea></label><div class="form-actions"><span class="form-hint" id="profile-status">Changes are preview-only.</span><button class="primary-btn">Save changes</button></div></form></div>
+          <div class="divider-line"></div><div class="privacy-inline"><div><b>Profile visibility</b><p>Control what other people can see.</p></div><button class="text-btn" data-go="settings">Manage privacy →</button></div>
+        </div>
+      </section>
+      <section class="view" id="view-settings">
+        <div class="content-card">
+          <div class="section-intro"><div><div class="eyebrow">PREFERENCES</div><h2>Settings</h2><p>Your account and app preferences.</p></div><div class="section-symbol">⚙</div></div>
+          <div class="settings-list">
+            <div class="setting-row"><div class="setting-icon">◉</div><div class="setting-copy"><b>Privacy settings</b><small>Profile photo, about and read receipts</small></div><button class="text-btn" id="privacy-expand">Manage →</button></div>
+            <div class="setting-subpanel hidden" id="privacy-panel">
+              <label class="toggle-row"><span><b>Profile photo</b><small>Show your photo on your public profile</small></span><input type="checkbox" checked></label>
+              <label class="toggle-row"><span><b>About</b><small>Show your bio on your public profile</small></span><input type="checkbox" checked></label>
+              <label class="toggle-row"><span><b>Read receipts</b><small>Let contacts know when you've read messages</small></span><input type="checkbox" checked></label>
+            </div>
+            <div class="setting-row"><div class="setting-icon">♧</div><div class="setting-copy"><b>Notifications</b><small>Push notifications and device permissions</small></div><span class="status-label">Preview only</span></div>
+            <div class="setting-row"><div class="setting-icon">◐</div><div class="setting-copy"><b>Chat appearance</b><small>Choose the conversation theme</small></div><select id="theme-select"><option>Classic</option><option>Love</option><option>Ocean</option><option>Forest</option><option>Midnight</option></select></div>
+            <div class="setting-row"><div class="setting-icon">⌁</div><div class="setting-copy"><b>Storage and data</b><small>Messages and reactions expire after 20 days</small></div><span class="status-label">20-day policy</span></div>
+            <div class="setting-row"><div class="setting-icon">⌑</div><div class="setting-copy"><b>Account recovery</b><small>Recovery key is only shown in the recovery flow</small></div><span class="status-label">Protected</span></div>
+            <div class="setting-row"><div class="setting-icon">?</div><div class="setting-copy"><b>Help and support</b><small>Guidance and account assistance</small></div><button class="text-btn" id="help-preview">View →</button></div>
+          </div>
+        </div>
+      </section>
+      <footer class="main-footer"><span>FIXER Preview · v0.1</span><span>Separate from production · No real account data</span></footer>
+    </main>
+  </div>
+  <div class="toast" id="toast" role="status"></div>
+  <dialog id="auth-dialog" class="modal"><form method="dialog" class="modal-close"><button aria-label="Close">×</button></form><div class="modal-brand"><div class="brand-mark">F</div><span>FIXER</span></div><div class="eyebrow">ACCOUNT FLOW PREVIEW</div><h2 id="auth-title">Welcome back</h2><p class="modal-subtitle">Explore the account screens with sample data. No real account is created.</p><div class="auth-tabs"><button class="auth-tab active" data-auth="login">Log in</button><button class="auth-tab" data-auth="register">Create account</button><button class="auth-tab" data-auth="forgot">Forgot password</button></div><form id="auth-form" class="auth-form"><div id="auth-fields"></div><button class="primary-btn full-btn" id="auth-submit">Continue</button></form><div class="modal-foot">This preview does not submit credentials to any server.</div></dialog>
+  <dialog id="info-dialog" class="modal compact-modal"><form method="dialog" class="modal-close"><button aria-label="Close">×</button></form><div class="eyebrow">PREVIEW INFORMATION</div><h2 id="info-title">Details</h2><p id="info-body" class="modal-subtitle"></p><button class="primary-btn full-btn" id="info-ok">Got it</button></dialog>
+  <script src="./app.js"></script>
+</body>
+</html>
