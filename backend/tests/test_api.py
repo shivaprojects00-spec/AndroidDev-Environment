@@ -22,7 +22,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi.testclient import TestClient
 from app.main import app
 from app.database import Base, SessionLocal, engine
-from app.models import Conversation
+from app.models import Conversation, UserPrivacy
 from app.shard_models import Message, MessageReaction, ShardBase
 from app.storage import init_message_shards, select_shard_id, shard_ids, shard_session, new_message_id, choose_shard_for_new_conversation
 from app.cleanup import cleanup_expired_messages
@@ -200,7 +200,7 @@ def test_conversation_message_idempotency_and_membership_privacy():
 
 def test_inbox_unread_count_reactions_and_stable_history_cursor():
     _, alice = register("InboxAlice")
-    _, bob = register("InboxBob")
+    bob_data, bob = register("InboxBob")
     conversation = client.post("/conversations", json={"username": "InboxBob"}, headers=alice)
     conversation_id = conversation.json()["conversation_id"]
     first = client.post(f"/conversations/{conversation_id}/messages",
@@ -223,7 +223,7 @@ def test_inbox_unread_count_reactions_and_stable_history_cursor():
         headers=bob,
     ).json()
     assert [item["id"] for item in older["messages"]] == [first["id"]]
-    assert older["messages"][0]["reactions"] == [{"user_id": client.get("/users/me/profile", headers=bob).json()["id"], "emoji": "👍"}]
+    assert older["messages"][0]["reactions"] == [{"user_id": bob_data["user"]["id"], "emoji": "👍"}]
 
     assert client.post(f"/messages/{first['id']}/read", headers=bob).status_code == 200
     assert client.post(f"/messages/{second['id']}/read", headers=bob).status_code == 200
@@ -234,6 +234,25 @@ def test_inbox_unread_count_reactions_and_stable_history_cursor():
     assert client.post(f"/conversations/{conversation_id}/archive", headers=bob).status_code == 200
     archived = client.get("/conversations?archived=true", headers=bob).json()["conversations"]
     assert any(item["conversation_id"] == conversation_id and item["archived"] for item in archived)
+
+
+
+def test_unread_count_advances_when_public_read_receipts_are_disabled():
+    _, sender = register("PrivateReceiptSender")
+    _, receiver = register("PrivateReceiptReader")
+    conversation = client.post("/conversations", json={"username": "PrivateReceiptReader"}, headers=sender).json()["conversation_id"]
+    sent = client.post(f"/conversations/{conversation}/messages",
+        json={"client_message_id": "private-receipt-0001", "body": "Private read"}, headers=sender).json()["message"]
+    prefs = client.put("/users/me/privacy", json={
+        "profile_photo_visible": True, "about_visible": True, "read_receipts_enabled": False,
+    }, headers=receiver)
+    assert prefs.status_code == 200
+    before = client.get("/conversations", headers=receiver).json()["conversations"]
+    assert next(item for item in before if item["conversation_id"] == conversation)["unread_count"] == 1
+    read = client.post(f"/messages/{sent['id']}/read", headers=receiver)
+    assert read.status_code == 200 and read.json()["status"] == "read_receipts_disabled"
+    after = client.get("/conversations", headers=receiver).json()["conversations"]
+    assert next(item for item in after if item["conversation_id"] == conversation)["unread_count"] == 0
 
 
 def test_block_report_and_blocked_messaging():
