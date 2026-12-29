@@ -954,20 +954,23 @@ async def mark_read(message_id: str, me: User = Depends(current_user), db: Sessi
                 raise HTTPException(status_code=403, detail="Sender cannot acknowledge own message")
             privacy = db.get(UserPrivacy, me.id)
             now = datetime.now(timezone.utc)
-            if privacy is not None and not privacy.read_receipts_enabled:
-                if message.delivered_at is None:
-                    message.delivered_at = now
-                    shard_db.commit()
-                    await connections.send_user(message.sender_user_id, {"type": "message.delivered", "message_id": message.id})
-                return {"status": "read_receipts_disabled", "message_id": message.id, "changed": False}
+            receipts_enabled = privacy is None or privacy.read_receipts_enabled
             changed = message.read_at is None
-            if message.delivered_at is None:
+            delivered_changed = message.delivered_at is None
+            if delivered_changed:
                 message.delivered_at = now
             if changed:
+                # Store the recipient's private read position even when public read receipts are disabled.
+                # This keeps that recipient's unread count correct without notifying the sender.
                 message.read_at = now
+            if changed or delivered_changed:
                 shard_db.commit()
+            if delivered_changed:
+                await connections.send_user(message.sender_user_id, {"type": "message.delivered", "message_id": message.id})
+            if changed and receipts_enabled:
                 await connections.send_user(message.sender_user_id, {"type": "message.read", "message_id": message.id})
-            return {"status": "read", "message_id": message.id, "changed": changed}
+            return {"status": "read" if receipts_enabled else "read_receipts_disabled",
+                    "message_id": message.id, "changed": changed}
     except HTTPException:
         raise
     except Exception:
